@@ -996,6 +996,8 @@ static void l1_release(const char* why);
 static unsigned char g_menu_saved = 255;
 static long g_menu_last = 0;
 static unsigned long g_menu_hmi_seen = 0;   /* cicplay_l1_hmi_shows() at our last show */
+static int g_hmi_alpha = 0;                 /* hmilayer.txt: the menu layer kept shown with this alpha, 0 = hidden */
+static int menu_list_cid() { return g_hmi_alpha ? 256 : CPL_L1_CID_NONE; }
 static int text_ptr(unsigned long v) { return v >= 0x08000000UL && v < 0x09000000UL; }
 static LmgrShow lmgr_show_fn() {
     if (g_lmgr_show) return g_lmgr_show;
@@ -1204,6 +1206,8 @@ static void cam_event(void* app, unsigned e) {
 static int menu_hide() {
     if (!g_menu_hidden) {
         g_menu_hidden = 1; g_menu_idx = -1;
+        g_hmi_alpha = read_num0(CPL_HMILAYER_TXT, 0, 1, 255, "hmilayer.txt", "");
+        if (g_hmi_alpha) clog_val("hmilayer.txt: HMI menu layer kept over CarPlay, alpha", g_hmi_alpha);
         if (g_iba_mgr) {
             int i = menu_find_layer();
             unsigned long* vt = *(unsigned long**)g_iba_mgr;
@@ -1211,7 +1215,7 @@ static int menu_hide() {
                 typedef int (*GetAlpha)(void*, unsigned, unsigned char*);
                 typedef void (*SetAlpha)(void*, unsigned, unsigned);
                 unsigned char a = 255; if (((GetAlpha)vt[lm_slot(15)])(g_iba_mgr, (unsigned)i, &a)) g_menu_saved = a;
-                ((SetAlpha)vt[lm_slot(14)])(g_iba_mgr, (unsigned)i, 0); g_menu_idx = i;
+                ((SetAlpha)vt[lm_slot(14)])(g_iba_mgr, (unsigned)i, (unsigned)g_hmi_alpha); g_menu_idx = i;
                 if (g_cam_b && !g_cam_b->need_tuiv) {   /* committed now on B1107, or HmiMain's next update would replace our list */
                     typedef void* (*Draw)(); void* draw = ((Draw)iba_a(0x08ae34e4UL))();
                     typedef int (*Begin)(void*); typedef void (*End)(void*); typedef void (*Commit)(void*);
@@ -1225,8 +1229,9 @@ static int menu_hide() {
     }
     LmgrShow f = lmgr_show_fn();
     if (g_cp_l1_hmi_shows) g_menu_hmi_seen = g_cp_l1_hmi_shows();
-    int cids[1] = {CPL_L1_CID_NONE}, rc = f ? f(cids, 1, 0) : -1;
-    if (f) clog_val("show list {29} (nothing of display 0 but L1): rc", rc); else clog("show list: lmgrShowDisplayables not found");
+    int cids[1] = {menu_list_cid()}, rc = f ? f(cids, 1, 0) : -1;
+    if (f) clog_val(g_hmi_alpha ? "show list {0x100} (the HMI over L1): rc" : "show list {29} (nothing of display 0 but L1): rc", rc);
+    else clog("show list: lmgrShowDisplayables not found");
     if (f && rc == 0) g_cp_l1_assert("own show");
     g_menu_last = mono_ms();
     return rc;
@@ -1238,7 +1243,7 @@ static void menu_hold(long now) {
         if (n == g_menu_hmi_seen) return;      /* no list of HmiMain's since ours: ours is still the one shown */
         g_menu_hmi_seen = n;
     }
-    g_menu_last = now; int cids[1] = {CPL_L1_CID_NONE}; g_lmgr_show(cids, 1, 0); g_menu_reasserts++;
+    g_menu_last = now; int cids[1] = {menu_list_cid()}; g_lmgr_show(cids, 1, 0); g_menu_reasserts++;
     g_cp_l1_assert("menu hold");
 }
 /* Every way the screen goes back to the HMI passes here first: L1 off and the capture bound back (idempotent). */
