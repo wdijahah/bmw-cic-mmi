@@ -290,6 +290,11 @@
  * beside CarPlay (airplay/ap_mirror.h). Its picture goes over CarPlay's while it streams. Read at Connect. */
 #define CPL_MIRROR_ON CPL_DIR "/mirror.on"
 
+/* Test switch: hmilayer.txt holds 1..255. While CarPlay is shown the HMI menu layer (cid 256) stays in the show list,
+ * above L1, with this alpha, instead of alpha 0 and the list {CPL_L1_CID_NONE}: whatever HmiMain draws (its popups)
+ * then shows over CarPlay. Read when CarPlay is shown. */
+#define CPL_HMILAYER_TXT CPL_DIR "/hmilayer.txt"
+
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
  * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H or
  * physmm.txt), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
