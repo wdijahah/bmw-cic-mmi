@@ -39,11 +39,18 @@ struct pl *lockdown_call(struct lockdown *ld, struct pl *request, int timeout_ms
 /* GetValue. Returns the "Value" node (the caller frees it), or NULL. */
 struct pl *lockdown_get_value(struct lockdown *ld, const char *domain, const char *key);
 
-/* Generates keys and certificates for the phone's DevicePublicKey (PEM, as
- * GetValue returns it) plus a fresh HostID; system_buid goes in as given.
- * Slow: two 2048-bit RSA keys. Returns 0 or -1. */
+/* The accessory's root and host keys and certificates, shared by every phone's
+ * record, in the file host_keys_path: loaded, or made and saved first if the
+ * file is missing or damaged (slow: two 2048-bit RSA keys; the calling thread
+ * runs at no more than prio meanwhile, 0 = as it is). Thread-safe: a second
+ * caller waits for the first. Returns 0 or -1. */
+int lockdown_host_keys(const char *host_keys_path, int prio);
+/* A record for the phone's DevicePublicKey (PEM, as GetValue returns it): the
+ * host keys (lockdown_host_keys), a device certificate signed with the root
+ * key, a fresh HostID, and system_buid as given. Fast once the host keys exist.
+ * Returns 0 or -1. */
 int pair_record_generate(struct pair_record *pr, const uint8_t *device_public_key, size_t len,
-                         const char *system_buid);
+                         const char *system_buid, const char *host_keys_path, int prio);
 /* Reads and writes the record as an XML plist file. */
 int pair_record_load(struct pair_record *pr, const char *path);
 int pair_record_save(const struct pair_record *pr, const char *path);

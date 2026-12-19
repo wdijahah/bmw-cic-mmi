@@ -16,8 +16,13 @@
 
 struct iphone_wired_config {
     /* Pair records go to <state_dir>/lockdown/<UDID>.plist, the accessory's
-     * SystemBUID to <state_dir>/lockdown/SystemBUID. Must exist. */
+     * SystemBUID to <state_dir>/lockdown/SystemBUID and its host keys (shared by
+     * every phone's record) to <state_dir>/lockdown/host.plist. Must exist. */
     const char *state_dir;
+    /* The priority the host keys are made at, if they have to be (0: the
+     * caller's). Below the HMI's, so that the half a minute or more of RSA does
+     * not starve it. */
+    int keygen_prio;
     const char *label;        /* lockdown Label, default "carplay" */
     /* Polled while waiting for the user to unlock or trust; non-zero stops. */
     int (*cancelled)(void *user);
@@ -37,6 +42,11 @@ struct iphone_wired {
  * the reason logged. Does not own usb. */
 int iphone_wired_open(struct cp_usb *usb, const struct iphone_wired_config *config, int timeout_ms,
                       struct iphone_wired *out);
+/* Makes sure the host keys exist under state_dir (see iphone_wired_config), so
+ * that pairing a phone later only has to sign its certificate. Slow the first
+ * time only; meant for a thread of its own, which runs at no more than prio
+ * meanwhile. Returns 0 or -1. */
+int iphone_wired_prepare(const char *state_dir, int prio);
 /* Closes the carkit stream, the lockdown session and usbmux. Call once
  * nothing reads or writes the stream (after iap2_client_stop). */
 void iphone_wired_close(struct iphone_wired *w);

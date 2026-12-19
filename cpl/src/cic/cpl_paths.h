@@ -25,6 +25,11 @@
   CPL_DIR "/state"               /* AirPlay identity and paired phones         \
                                   */
 #define CPL_FW_DIR CPL_DIR "/fw" /* RTL8821CU Wi-Fi + BT firmware blobs */
+/* Priority of the thread that makes the wired pairing's host keys (two RSA-2048
+ * keys, once; half a minute to more than a minute of CPU on the SH4): below
+ * HmiMain's executor (9), so that it cannot starve the HMI into a watchdog
+ * reset as libcicplay's own priority 11 did. */
+#define CPL_KEYGEN_PRIO 6
 #define CPL_SEED                                                               \
   "/dev/shmem/cpl.seed" /* RAM: entropy chaining (the CIC has no /dev/random)  \
                          */

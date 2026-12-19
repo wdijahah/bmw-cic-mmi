@@ -1,5 +1,8 @@
 #include "lockdown.h"
 
+#include <pthread.h>
+#include <sched.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -252,58 +255,212 @@ static int make_cert(mbedtls_pk_context *subject, const char *subject_name, mbed
     return rc;
 }
 
+/* ---------------- host keys: made once, shared by every phone's record ---------------- */
+
+/* The root and host keys and their certificates are the accessory's, as one computer's are in libimobiledevice and
+ * usbmuxd: made once (two RSA-2048 keys, half a minute to more than a minute on the CIC's SH4) and kept in a file of
+ * their own. A new phone's record then only needs its device certificate, signed with the root key (well under the
+ * time a phone waits). Each record still carries copies of the keys, so phones paired before keep working as they
+ * are, and a lost or damaged host key file only means new keys for phones paired after. */
+
+static pthread_mutex_t g_host_lock = PTHREAD_MUTEX_INITIALIZER;
+static const char *const kHostItems[] = {"RootCertificate", "RootPrivateKey", "HostCertificate", "HostPrivateKey"};
+
+static int seeded(mbedtls_ctr_drbg_context *drbg, mbedtls_entropy_context *entropy, const char *personal)
+{
+    mbedtls_entropy_init(entropy);
+    mbedtls_ctr_drbg_init(drbg);
+    return mbedtls_ctr_drbg_seed(drbg, mbedtls_entropy_func, entropy, (const unsigned char *)personal,
+                                 strlen(personal));
+}
+
+/* A PEM item of the dict as a 0-terminated copy (what mbedTLS parses), or NULL. The caller frees it. */
+static char *pem_copy(const struct pl *dict, const char *name, size_t *len)
+{
+    const struct pl *c = pl_get_data(dict, name);
+    char *pem;
+    if (!c || !c->len || !(pem = malloc(c->len + 1)))
+        return NULL;
+    memcpy(pem, c->data, c->len);
+    pem[c->len] = '\0';
+    *len = c->len + 1;
+    return pem;
+}
+
+/* The private key `name` of the dict into pk. 0 or an mbedTLS error. */
+static int parse_key(const struct pl *dict, const char *name, mbedtls_pk_context *pk, mbedtls_ctr_drbg_context *drbg)
+{
+    size_t len;
+    char *pem = pem_copy(dict, name, &len);
+    int rc = pem ? mbedtls_pk_parse_key(pk, (const unsigned char *)pem, len, NULL, 0, mbedtls_ctr_drbg_random, drbg)
+                 : -1;
+    free(pem);
+    return rc;
+}
+
+static int cert_parses(const struct pl *dict, const char *name, const char *path);
+static struct pl *plist_file(const char *path);
+
+/* The host key file if it is there, complete and every item parses, else NULL. */
+static struct pl *host_load(const char *path, mbedtls_ctr_drbg_context *drbg)
+{
+    struct pl *d = plist_file(path);
+    if (!d)
+        return NULL;
+    mbedtls_pk_context k;
+    int ok = cert_parses(d, kHostItems[0], path) == 0 && cert_parses(d, kHostItems[2], path) == 0;
+    for (int i = 1; ok && i < 4; i += 2) {
+        mbedtls_pk_init(&k);
+        ok = parse_key(d, kHostItems[i], &k, drbg) == 0;
+        mbedtls_pk_free(&k);
+    }
+    if (!ok) {
+        LOGW(TAG, "%s is damaged: new host keys are made (phones paired before are not affected)", path);
+        pl_free(d);
+        return NULL;
+    }
+    return d;
+}
+
+/* Runs the calling thread at no more than `prio` (0: as it is) until restored. */
+static int lower_priority(int prio, int *was)
+{
+    struct sched_param sp;
+    int policy;
+    *was = -1;
+    if (prio <= 0 || pthread_getschedparam(pthread_self(), &policy, &sp) != 0 || sp.sched_priority <= prio)
+        return 0;
+    *was = sp.sched_priority;
+    sp.sched_priority = prio;
+    if (pthread_setschedparam(pthread_self(), policy, &sp) != 0) {
+        *was = -1;
+        return 0;
+    }
+    return 1;
+}
+
+static void restore_priority(int was)
+{
+    struct sched_param sp;
+    int policy;
+    if (was < 0 || pthread_getschedparam(pthread_self(), &policy, &sp) != 0)
+        return;
+    sp.sched_priority = was;
+    pthread_setschedparam(pthread_self(), policy, &sp);
+}
+
 static int make_rsa(mbedtls_pk_context *pk, mbedtls_ctr_drbg_context *drbg)
 {
     int rc = mbedtls_pk_setup(pk, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA));
     return rc ? rc : mbedtls_rsa_gen_key(mbedtls_pk_rsa(*pk), mbedtls_ctr_drbg_random, drbg, 2048, 65537);
 }
 
-int pair_record_generate(struct pair_record *pr, const uint8_t *device_public_key, size_t len,
-                         const char *system_buid)
+/* Makes the host keys and saves them to path. NULL on failure (logged). */
+static struct pl *host_make(const char *path, int prio, mbedtls_ctr_drbg_context *drbg)
+{
+    mbedtls_pk_context root, host;
+    unsigned char *pem = malloc(8192);
+    struct pl *d = pl_dict();
+    int rc = -1, step = 0, was;
+    mbedtls_pk_init(&root);
+    mbedtls_pk_init(&host);
+    if (!pem || !d)
+        goto fail;
+    int lowered = lower_priority(prio, &was);
+    LOGI(TAG, "making the host keys (two RSA-2048 keys, once for every phone)%s", lowered ? ", at a low priority" : "");
+    int64_t t0 = (int64_t)time(NULL);
+    if ((rc = make_rsa(&root, drbg)) != 0 || (++step, 0) || (rc = make_rsa(&host, drbg)) != 0 || (++step, 0) ||
+        (rc = make_cert(&root, ROOT_NAME, &root, 1, drbg, pem, 8192)) != 0 || data_item(d, kHostItems[0], pem) ||
+        (++step, 0) || (rc = mbedtls_pk_write_key_pem(&root, pem, 8192)) != 0 || data_item(d, kHostItems[1], pem) ||
+        (++step, 0) || (rc = make_cert(&host, HOST_NAME, &root, 0, drbg, pem, 8192)) != 0 ||
+        data_item(d, kHostItems[2], pem) || (++step, 0) || (rc = mbedtls_pk_write_key_pem(&host, pem, 8192)) != 0 ||
+        data_item(d, kHostItems[3], pem)) {
+        static const char *const steps[] = {"root key", "host key", "root certificate", "root key PEM",
+                                            "host certificate", "host key PEM"};
+        restore_priority(was);
+        LOGE(TAG, "host keys: %s failed (-0x%04x)", steps[step], (unsigned)-rc);
+        goto fail;
+    }
+    restore_priority(was);
+    LOGI(TAG, "host keys made in %ld s", (long)((int64_t)time(NULL) - t0));
+    struct pair_record hk = {d};
+    if (pair_record_save(&hk, path) != 0)
+        LOGW(TAG, "host keys not saved: the next phone makes them again");
+    free(pem);
+    mbedtls_pk_free(&root);
+    mbedtls_pk_free(&host);
+    return d;
+fail:
+    pl_free(d);
+    free(pem);
+    mbedtls_pk_free(&root);
+    mbedtls_pk_free(&host);
+    return NULL;
+}
+
+/* The host keys from path, made (and saved) first if they are not there. One thread at a time. NULL on failure. */
+static struct pl *host_keys(const char *path, int prio, mbedtls_ctr_drbg_context *drbg)
+{
+    pthread_mutex_lock(&g_host_lock);
+    struct pl *d = host_load(path, drbg);
+    if (!d)
+        d = host_make(path, prio, drbg);
+    pthread_mutex_unlock(&g_host_lock);
+    return d;
+}
+
+int lockdown_host_keys(const char *path, int prio)
 {
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context drbg;
-    mbedtls_pk_context root, host, device;
+    struct pl *d = NULL;
+    if (seeded(&drbg, &entropy, "cp-host") == 0)
+        d = host_keys(path, prio, &drbg);
+    pl_free(d);
+    mbedtls_ctr_drbg_free(&drbg);
+    mbedtls_entropy_free(&entropy);
+    return d ? 0 : -1;
+}
+
+int pair_record_generate(struct pair_record *pr, const uint8_t *device_public_key, size_t len,
+                         const char *system_buid, const char *host_keys_path, int prio)
+{
+    mbedtls_entropy_context entropy;
+    mbedtls_ctr_drbg_context drbg;
+    mbedtls_pk_context root, device;
     unsigned char *pem = malloc(8192);
     unsigned char *dev = malloc(len + 1);
+    struct pl *hk = NULL, *d = pl_dict();
     char host_id[37];
     int rc = -1, step = 0;
     pr->dict = NULL;
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&drbg);
     mbedtls_pk_init(&root);
-    mbedtls_pk_init(&host);
     mbedtls_pk_init(&device);
-    struct pl *d = pl_dict();
-    if (!pem || !dev || !d)
+    if (seeded(&drbg, &entropy, "cp-pair") != 0 || !pem || !dev || !d) {
+        LOGE(TAG, "pair record: no random numbers or no memory");
         goto done;
+    }
     memcpy(dev, device_public_key, len);
     dev[len] = '\0';
-    LOGI(TAG, "generating the pair record (two RSA-2048 keys)");
-    if ((rc = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
-                                    (const unsigned char *)"cp-pair", 7)) != 0 || (++step, 0) ||
-        (rc = mbedtls_pk_parse_public_key(&device, dev, len + 1)) != 0 || (++step, 0) ||
-        (rc = make_rsa(&root, &drbg)) != 0 || (++step, 0) ||
-        (rc = make_rsa(&host, &drbg)) != 0 || (++step, 0) ||
-        (rc = make_cert(&root, ROOT_NAME, &root, 1, &drbg, pem, 8192)) != 0 ||
-        data_item(d, "RootCertificate", pem) || (++step, 0) ||
-        (rc = make_cert(&host, HOST_NAME, &root, 0, &drbg, pem, 8192)) != 0 ||
-        data_item(d, "HostCertificate", pem) || (++step, 0) ||
+    if (!(hk = host_keys(host_keys_path, prio, &drbg)))
+        goto done;
+    LOGI(TAG, "pair record: signing the phone's certificate with the host keys");
+    for (int i = 0; i < 4; i++) {
+        const struct pl *item = pl_get_data(hk, kHostItems[i]);
+        if (!item || pl_set(d, kHostItems[i], pl_data(item->data, item->len)) != 0)
+            goto done;
+    }
+    if ((rc = mbedtls_pk_parse_public_key(&device, dev, len + 1)) != 0 || (++step, 0) ||
+        (rc = parse_key(hk, "RootPrivateKey", &root, &drbg)) != 0 || (++step, 0) ||
         (rc = make_cert(&device, DEVICE_NAME, &root, 0, &drbg, pem, 8192)) != 0 ||
-        data_item(d, "DeviceCertificate", pem) || (++step, 0) ||
-        (rc = mbedtls_pk_write_key_pem(&root, pem, 8192)) != 0 || data_item(d, "RootPrivateKey", pem) ||
-        (++step, 0) || (rc = mbedtls_pk_write_key_pem(&host, pem, 8192)) != 0 ||
-        data_item(d, "HostPrivateKey", pem)) {
-        static const char *const steps[] = {"random generator", "device public key", "root key",
-                                            "host key", "root certificate", "host certificate",
-                                            "device certificate", "root key PEM", "host key PEM"};
+        data_item(d, "DeviceCertificate", pem)) {
+        static const char *const steps[] = {"device public key", "root key", "device certificate"};
         LOGE(TAG, "pair record: %s failed (-0x%04x)", steps[step], (unsigned)-rc);
         rc = -1;
         goto done;
     }
     uuid(&drbg, host_id);
-    if (pl_set(d, "HostID", pl_string(host_id)) != 0 ||
-        pl_set(d, "SystemBUID", pl_string(system_buid)) != 0) {
+    if (pl_set(d, "HostID", pl_string(host_id)) != 0 || pl_set(d, "SystemBUID", pl_string(system_buid)) != 0) {
         rc = -1;
         goto done;
     }
@@ -312,10 +469,10 @@ int pair_record_generate(struct pair_record *pr, const uint8_t *device_public_ke
     rc = 0;
 done:
     pl_free(d);
+    pl_free(hk);
     free(pem);
     free(dev);
     mbedtls_pk_free(&root);
-    mbedtls_pk_free(&host);
     mbedtls_pk_free(&device);
     mbedtls_ctr_drbg_free(&drbg);
     mbedtls_entropy_free(&entropy);
@@ -342,20 +499,27 @@ static int cert_parses(const struct pl *dict, const char *name, const char *path
     return rc ? -1 : 0;
 }
 
-int pair_record_load(struct pair_record *pr, const char *path)
+/* An XML plist file as a dict, or NULL (no file, empty, not a plist). */
+static struct pl *plist_file(const char *path)
 {
     FILE *f = fopen(path, "rb");
-    pr->dict = NULL;
+    struct pl *d = NULL;
     if (!f)
-        return -1;
+        return NULL;
     char *buf = malloc(65536);
     size_t n = buf ? fread(buf, 1, 65535, f) : 0;
     fclose(f);
     if (buf && n) {
         buf[n] = '\0';
-        pr->dict = pl_from_xml(buf, n);
+        d = pl_from_xml(buf, n);
     }
     free(buf);
+    return d;
+}
+
+int pair_record_load(struct pair_record *pr, const char *path)
+{
+    pr->dict = plist_file(path);
     if (pr->dict && (!pl_get_string(pr->dict, "HostID") || !pl_get_data(pr->dict, "RootCertificate") ||
                      !pl_get_data(pr->dict, "RootPrivateKey"))) {
         LOGW(TAG, "the saved pair record is not complete");

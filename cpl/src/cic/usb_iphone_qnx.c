@@ -17,6 +17,7 @@
 #include <time.h>
 
 #include "cp_log.h"
+#include "cpl_paths.h"
 #include "net/cp_net.h"
 #include "usb_iphone.h"
 #include "usb_qnx.h"
@@ -73,10 +74,12 @@ int usb_iphone_open(const char *udid, const char *state_dir, int timeout_ms, str
 
     memset(&wc, 0, sizeof(wc));
     wc.state_dir = state_dir;
+    wc.keygen_prio = CPL_KEYGEN_PRIO;
     wc.label = LOCKDOWN_LABEL;
     wc.cancelled = cancelled_cb;
-    /* The phone is here: pairing gets its own budget. The first time it makes
-     * two RSA-2048 keys on the SH4 and waits for the user to tap "Trust",
+    /* The phone is here: pairing gets its own budget. The first time it waits
+     * for the user to tap "Trust" (and, if cicplay_prepare has not made them
+     * yet, for the host keys: two RSA-2048 keys on the SH4),
      * which does not fit in what is left of timeout_ms. Disconnect still
      * cancels it (cancelled_cb). */
     left = deadline - now_ms();

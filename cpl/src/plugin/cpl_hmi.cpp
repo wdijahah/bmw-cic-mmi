@@ -97,6 +97,7 @@ typedef char hmi_pointer_must_be_32_bits[sizeof(void*) == 4 ? 1 : -1];
 
 extern "C" {
 int cicplay_start(void);
+void cicplay_prepare(void);
 int cicplay_busy(void);
 int cicplay_video_ready(void);
 const char* cicplay_status(void);
@@ -5067,6 +5068,7 @@ extern "C" const cpl_hmi_ops* cicplay_hmi_bind(const cpl_hmi_host* host) {
 #ifndef CPL_HMI_HOST_TEST
     hmi_bind_cicplay();
     iba_capture_pu();
+    cicplay_prepare();   /* the wired pairing's host keys, ahead of the first iPhone */
     meta_hmi_bind();
 #else
     if (!g_iba_marshal_ok) iba_capture_pu();

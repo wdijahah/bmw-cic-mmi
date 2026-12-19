@@ -93,6 +93,16 @@ static int read_line(const char *path, char *out, size_t size)
 }
 
 /* The accessory's SystemBUID: one UUID for every phone, kept across runs. */
+int iphone_wired_prepare(const char *state_dir, int prio)
+{
+    char dir[512], path[600];
+    snprintf(dir, sizeof(dir), "%s/lockdown", state_dir);
+    mkdir(state_dir, 0700);
+    mkdir(dir, 0700);
+    snprintf(path, sizeof(path), "%s/host.plist", dir);
+    return lockdown_host_keys(path, prio);
+}
+
 static int system_buid(const char *dir, char out[37])
 {
     char path[600];
@@ -248,8 +258,10 @@ int iphone_wired_open(struct cp_usb *usb, const struct iphone_wired_config *cfg,
     for (;;) {
         if (pair_record_load(&pr, path) != 0) {
             struct pl *key = lockdown_get_value(w->ld, NULL, "DevicePublicKey");
+            char host[600];
+            snprintf(host, sizeof(host), "%s/host.plist", dir);
             int ok = key && key->type == PL_DATA &&
-                     pair_record_generate(&pr, key->data, key->len, buid) == 0;
+                     pair_record_generate(&pr, key->data, key->len, buid, host, cfg->keygen_prio) == 0;
             pl_free(key);
             if (!ok) {
                 LOGE(TAG, "could not make a pair record for the phone");

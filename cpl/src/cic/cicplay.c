@@ -71,6 +71,7 @@
 #include "audio.h"
 #include "audio_dra300.h"
 #include "usb_iphone.h"
+#include "wired/iphone_wired.h"
 #include "video.h"
 #include "rgb_mailbox.h"
 #include "usb_qnx.h"
@@ -1994,11 +1995,37 @@ out:
 }
 
 /* ---------------- exported API (CPPlugin, dlsym) ---------------- */
+
+/* The wired pairing's host keys, made ahead of the first phone (iphone_wired_prepare): once per CIC start a thread
+ * of their own checks they are there and, the first time only, makes them at CPL_KEYGEN_PRIO. */
+static pthread_once_t g_prepare_once = PTHREAD_ONCE_INIT;
+static void *prepare_thread(void *arg)
+{
+    (void)arg;
+    if (iphone_wired_prepare(CPL_STATE_DIR, CPL_KEYGEN_PRIO) != 0)
+        LOGW(TAG, "host keys not made ahead: the first iPhone by cable makes them");
+    return NULL;
+}
+static void prepare_start(void)
+{
+    pthread_attr_t a;
+    pthread_t t;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&a, 128 * 1024);
+    if (pthread_create(&t, &a, prepare_thread, NULL) != 0)
+        LOGW(TAG, "no thread to make the host keys ahead");
+    pthread_attr_destroy(&a);
+}
+/* CPPlugin (any thread), when libcicplay is loaded and at every Connect: starts it once. Returns at once. */
+void cicplay_prepare(void) { pthread_once(&g_prepare_once, prepare_start); }
+
 int cicplay_start(void)
 {
     pthread_attr_t a;
     pthread_t t;
     int busy;
+    cicplay_prepare();
     pthread_mutex_lock(&g_lock);         /* called from the HMI thread and from the plugin's auto-open thread */
     busy = g_busy;
     g_busy = 1;
