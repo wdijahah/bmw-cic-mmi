@@ -108,7 +108,7 @@ If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_h
 - **At night**: by the car's own day / night signal, which the CIC's map follows when its colours are automatic. A car that does not send it gets "With lights on".
 - **Always**.
 
-"With lights on" and "At night" need the car's signals, read so far in `B1107-501-1123B` only. The line under the choices shows what the car says now.
+"With lights on" and "At night" need the car's signals, read in `B1107-501-1123B` (tested in a car) and `9283417A` (`B1107-501-1123L`, not yet tested in a car). The line under the choices shows what the car says now.
 
 ## Languages
 

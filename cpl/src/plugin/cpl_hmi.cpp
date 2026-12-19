@@ -3502,6 +3502,30 @@ static const DarkCode kDarkCode1123B[] = {
     {0x08d1a490UL, 0xa6, 0xe98ef3e2u},    /*          send */
     {0x0820cac0UL, 0x14, 0xed2848d2u},    /*          end */
 };
+/* The same code in 9283417A (B1107-501-1123L Build 32, E9x / E89): found by the fingerprints, the two signals' entries by
+ * their vtables. Their places in the proxy (DARK_BEAM, DARK_DAY) are the same there, from its constructor. */
+static const DarkCode kDarkCode1123L[] = {
+    {0x08cc72e8UL, 0x3a, 0x983eb645u},
+    {0x08cc87d4UL, 0x78, 0x163c6e6cu},
+    {0x08cc886cUL, 0xc2, 0xa56a334bu},
+    {0x08d1ae64UL, 0x12, 0xbfdf614bu},
+    {0x08d1b1e8UL, 0x128, 0xed471da6u},
+    {0x08ccfc24UL, 0x84, 0x00dfd11du},
+    {0x08d1ad00UL, 0x16, 0x6c3f4727u},
+    {0x08d1a098UL, 0x56, 0x7cdc3760u},
+    {0x08d1f8c4UL, 0x2a, 0x8bc69e75u},
+    {0x08d1b368UL, 0xc2, 0xa4112d55u},
+    {0x08d1b450UL, 0xa6, 0xe98ef3e2u},
+    {0x0820cbe0UL, 0x14, 0xed2848d2u},
+};
+enum { DARK_CODE_N = sizeof kDarkCode1123B / sizeof kDarkCode1123B[0] };
+typedef char dark_code_same_size[sizeof kDarkCode1123L == sizeof kDarkCode1123B ? 1 : -1];
+struct DarkBuild { const char* profile; const DarkCode* code; };
+static const DarkBuild kDarkBuilds[] = {
+    {"B1107-501-1123B (F10 1107)", kDarkCode1123B},
+    {"9283417A (E9x)", kDarkCode1123L},
+};
+static const DarkCode* g_dc = kDarkCode1123B;              /* this HmiMain's (dark_install) */
 enum { DARK_BEAM = 3564, DARK_DAY = 12812, DARK_DAY_FN = 0xc31, DARK_READ_MS = 1000, DARK_ASK_MS = 3000, DARK_ASK_RARE_MS = 30000,
        DARK_ANSWER_MS = 1500, DARK_DAY_WAIT_MS = 6000 };
 typedef int (*DarkIn)(void*, void*);
@@ -3544,7 +3568,7 @@ static void dark_decide() {
 }
 static void dark_take(int k, char* sig) {
     DarkSignal& s = g_dark_s[k];
-    int raw = ((int (*)(void*))kDarkCode1123B[3].at)(sig) ? *(int*)(sig + s.value_at) : -1;
+    int raw = ((int (*)(void*))g_dc[3].at)(sig) ? *(int*)(sig + s.value_at) : -1;
     if (raw == s.raw) return;
     s.raw = raw; clog_val(s.name, raw);
     if ((k ? dark_by_day(raw) : dark_by_beam(raw)) < 0) return;    /* says nothing: the last one stays */
@@ -3566,11 +3590,11 @@ static int dark_in(int k, void* self, void* msg) {
 static int dark_in_beam(void* self, void* msg) { return dark_in(0, self, msg); }
 static int dark_in_day(void* self, void* msg) { return dark_in(1, self, msg); }
 static void dark_ask(int k, char* sig) {
-    if (!k) { ((int (*)(void*, unsigned))kDarkCode1123B[1].at)(sig, 0); return; }
+    if (!k) { ((int (*)(void*, unsigned))g_dc[1].at)(sig, 0); return; }
     unsigned long m[16] = {0};                             /* as CDippedBeam's, without its parameter: C31 has none */
-    ((void (*)(void*, int))kDarkCode1123B[8].at)(m, -1);
-    if (((int (*)(void*, void*, int))kDarkCode1123B[9].at)(sig, m, 1)) ((int (*)(void*, void*))kDarkCode1123B[10].at)(sig, m);
-    ((void (*)(void*))kDarkCode1123B[11].at)(m);
+    ((void (*)(void*, int))g_dc[8].at)(m, -1);
+    if (((int (*)(void*, void*, int))g_dc[9].at)(sig, m, 1)) ((int (*)(void*, void*))g_dc[10].at)(sig, m);
+    ((void (*)(void*))g_dc[11].at)(m);
 }
 /* 1 if the signal is there and is looked after. */
 static int dark_signal(int k, char* p, long now) {
@@ -3578,11 +3602,11 @@ static int dark_signal(int k, char* p, long now) {
     char* sig = p + s.at;
     if (*(unsigned long*)sig != s.vptr) { s.told = 0; return 0; }
     if (k && !*(char**)(sig + 20)) {
-        ((void (*)(void*, void*, unsigned))kDarkCode1123B[6].at)(sig, p, DARK_DAY_FN);
+        ((void (*)(void*, void*, unsigned))g_dc[6].at)(sig, p, DARK_DAY_FN);
         clog_val("dark mode: day / night added to HmiMain's vehicle proxy", *(char**)(sig + 20) == p);
     }
     if (*(char**)(sig + 20) != p) { s.told = 0; return 0; }
-    if (s.told != sig) { s.told = sig; s.pushed = 0; ((int (*)(void*))kDarkCode1123B[4].at)(sig); }
+    if (s.told != sig) { s.told = sig; s.pushed = 0; ((int (*)(void*))g_dc[4].at)(sig); }
     dark_take(k, sig);
     if (!s.ask || now - s.ask >= (s.pushed || s.refused ? DARK_ASK_RARE_MS : DARK_ASK_MS)) {
         s.ask = now ? now : 1;
@@ -3593,7 +3617,7 @@ static int dark_signal(int k, char* p, long now) {
 static void dark_tick(long now) {
     if (!g_dark_ok || (g_dark_read && now - g_dark_read < DARK_READ_MS)) return;
     g_dark_read = now ? now : 1;
-    char* p = (char*)((void* (*)(int))kDarkCode1123B[0].at)(0);
+    char* p = (char*)((void* (*)(int))g_dc[0].at)(0);
     int why = !p || *(unsigned long*)p != g_dark_vptr ? 1 : *(int*)(p + 88) != 2 || !*(void**)(p + 52) ? 2 : 0;
     if (why) { g_dark_s[0].told = g_dark_s[1].told = 0; g_dark_since = 0; dark_log(why); return; }
     dark_log(dark_signal(0, p, now) ? 0 : 3);
@@ -3617,17 +3641,21 @@ static void dark_install(void* self) {
     if (!g_dark_told) { clog("dark mode: never"); return; }
     clog_val("dark mode: chosen (1 with the lights, 2 at night, 3 always)", g_dark_mode);
     dark_decide();                                         /* always: at once, without the car */
-    if (!self || !g_iba_profile || !str_eq(g_iba_profile->name, "B1107-501-1123B (F10 1107)")) { clog("dark mode: the car's signals not read in this HmiMain"); return; }
+    const DarkBuild* db = 0;
+    for (unsigned i = 0; self && g_iba_profile && i < IBA_N(kDarkBuilds); ++i)
+        if (str_eq(kDarkBuilds[i].profile, g_iba_profile->name)) db = &kDarkBuilds[i];
+    if (!db) { clog("dark mode: the car's signals not read in this HmiMain"); return; }
+    g_dc = db->code;
     unsigned long* vt = (unsigned long*)dlsym(self, "_ZTV11CPxyVehicle");
     unsigned long* st[2] = {(unsigned long*)dlsym(self, "_ZTVN11CPxyVehicle11CDippedBeamE"),
                             (unsigned long*)dlsym(self, "_ZTVN11CPxyVehicle20CDayNight_ChangeOverE")};
-    static const int in[2] = {2, 5};                       /* kDarkCode1123B: where each one's value comes in */
+    static const int in[2] = {2, 5};                       /* g_dc: where each one's value comes in */
     static const DarkIn hook[2] = {&dark_in_beam, &dark_in_day};
     int ok = vt && st[0] && st[1];
     for (int k = 0; ok && k < 2; ++k)
-        ok = (g_dark_s[k].slot || st[k][8] == kDarkCode1123B[in[k]].at) && st[k][15] == kDarkCode1123B[4].at && st[k][5] == kDarkCode1123B[7].at;
-    for (unsigned i = 0; ok && i < IBA_N(kDarkCode1123B); ++i)
-        ok = dark_fnv((const unsigned char*)kDarkCode1123B[i].at, kDarkCode1123B[i].bytes) == kDarkCode1123B[i].fnv;
+        ok = (g_dark_s[k].slot || st[k][8] == g_dc[in[k]].at) && st[k][15] == g_dc[4].at && st[k][5] == g_dc[7].at;
+    for (unsigned i = 0; ok && i < (unsigned)DARK_CODE_N; ++i)
+        ok = dark_fnv((const unsigned char*)g_dc[i].at, g_dc[i].bytes) == g_dc[i].fnv;
     if (ok) {
         g_dark_vptr = (unsigned long)(vt + 2);
         for (int k = 0; k < 2; ++k) {
