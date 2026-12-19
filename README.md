@@ -3,6 +3,9 @@
 Two plugins for the BMW CIC HIGH head unit, each installed by its own USB stick, and the libraries they share.
 Each plugin's README says how to build it.
 
+> [!IMPORTANT]
+> **Before opening an issue, read the [FAQ](FAQ.md).**
+
 | Path                                  | What                                                    |
 | ------------------------------------- | ------------------------------------------------------- |
 | [`aa/`](aa/README.md)                 | AAPlugin: Android Auto                                  |
