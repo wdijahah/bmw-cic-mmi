@@ -28,7 +28,7 @@ LOG="$USB/INSTALL.TXT"
 [ -d "$DIR" ] || exit 0
 echo "Install menu @VERSION@" >"$LOG" || exit 80
 exec >>"$LOG" 2>&1
-date
+date 2>/dev/null
 flush() {
     /bin/sync 2>/dev/null
     sync 2>/dev/null
