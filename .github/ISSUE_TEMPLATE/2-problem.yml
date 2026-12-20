@@ -72,7 +72,7 @@ body:
     attributes:
       label: Logs
       description: >-
-        Zip the files from the stick and attach the .zip here.
+        Zip only the files named below and attach the .zip here.
         CarPlay: the files the [FAQ](https://github.com/wdijahah/bmw-cic-mmi/blob/main/FAQ.md#what-do-i-put-in-an-issue)
         lists, with logging on.
         Android Auto ([bmw-cic-androidauto](https://github.com/josemalm32/bmw-cic-androidauto)):
