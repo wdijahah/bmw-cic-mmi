@@ -6,6 +6,8 @@ body:
       value: |
         Please read the [FAQ](https://github.com/wdijahah/bmw-cic-mmi/blob/main/FAQ.md) first. The fields below follow its section [What do I put in an issue?](https://github.com/wdijahah/bmw-cic-mmi/blob/main/FAQ.md#what-do-i-put-in-an-issue)
 
+        Android Auto here is AAPlugin (`aa/`), which comes from josemalm32's [bmw-cic-androidauto](https://github.com/josemalm32/bmw-cic-androidauto).
+
         **Never attach `fs0.img`.** It holds your VIN and other private data.
   - type: dropdown
     id: part
@@ -73,7 +75,8 @@ body:
         Zip the files from the stick and attach the .zip here.
         CarPlay: the files the [FAQ](https://github.com/wdijahah/bmw-cic-mmi/blob/main/FAQ.md#what-do-i-put-in-an-issue)
         lists, with logging on.
-        Android Auto: `AAINSTALL.TXT` and the `AALOGS/` folder, with Logs ON on the Android Auto page.
+        Android Auto ([bmw-cic-androidauto](https://github.com/josemalm32/bmw-cic-androidauto)):
+        `AAINSTALL.TXT` and the `AALOGS/` folder, with Logs ON on the Android Auto page.
         Install menu: `INSTMENU.TXT` and `INSTALL.TXT`.
     validations:
       required: true
