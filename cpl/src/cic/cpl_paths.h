@@ -3,7 +3,7 @@
  * aap_paths.h, with its own directory so both plugins can be installed side
  * by side. Written under CPL_DIR at runtime: logs (only while CPL_LOGS_ON
  * exists), the AirPlay pairing state (CPL_STATE_DIR), the mode file of the
- * plugin's Auto-open button (autostart.off) and the auto-open marker
+ * plugin's Auto-open setting (autostart.off) and the auto-open marker
  * (autostart.run, only around an automatic start). */
 #ifndef CPL_PATHS_H
 #define CPL_PATHS_H
@@ -78,7 +78,7 @@
  * the CIC being switched off. The first one is tried again (CPL_AUTO_RETRY takes
  * the marker's place until an automatic start finishes). A second in a row, or a
  * new CPL_HMI_CORE since the marker, counts as a crash: the marker stays, and
- * auto-open stays off until the Auto-open button is pressed. */
+ * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
@@ -169,6 +169,10 @@
  * lead stays latencyMs - CPL_HOLD_OUT_MS so the hold covers Wi-Fi jitter. */
 #define CPL_DRA300_MS 300
 #define CPL_DRA300_PACKS 16
+/* Volume boost of the media (Settings): 3, 6 or 9 dB; 0, no file or anything
+ * else = off. Read when decoder 3's writer starts; a choice on the settings
+ * page acts at once. Media only: voice and prompts never go through it. */
+#define CPL_MEDIA_GAIN_TXT CPL_DIR "/media_gain_db.txt"
 #define CPL_HOLD_OUT_MS                                                        \
   200 /* airplay_config.buffered_lead_ms: what the playout hold leaves of      \
          audioLatencyMs to the output (lead = latencyMs - this) */
