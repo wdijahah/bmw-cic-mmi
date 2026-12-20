@@ -93,6 +93,8 @@ elif [ "$CHANGED" = 1 ]; then
     echo "INSTALLED_REBOOTING"
     flush
     "$V" sysreboot
+elif [ "$CPL_FAILED" = 1 ]; then
+    echo "STOPPED_ON_AN_ERROR"
 else
     echo "UP_TO_DATE_NO_REBOOT"
 fi
