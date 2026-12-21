@@ -3,7 +3,7 @@
  * aap_paths.h, with its own directory so both plugins can be installed side
  * by side. Written under CPL_DIR at runtime: logs (only while CPL_LOGS_ON
  * exists), the AirPlay pairing state (CPL_STATE_DIR), the mode file of the
- * plugin's Auto-open button (autostart.off) and the auto-open marker
+ * plugin's Auto-open setting (autostart.off) and the auto-open marker
  * (autostart.run, only around an automatic start). */
 #ifndef CPL_PATHS_H
 #define CPL_PATHS_H
@@ -17,7 +17,13 @@
 #define CPL_LOGS_ON CPL_DIR "/logs.on" /* exists = logging enabled */
 #define CPL_LOGDIR CPL_DIR "/logs" /* log files (only when enabled) */
 #define CPL_LIB CPL_DIR "/libcicplay.so"
+#define CPL_XML CPL_DIR "/CPPlugin.xml" /* HMI menu description (HDD, loaded on deferred plugin start) */
 #define CPL_MFI_DIR CPL_DIR "/mfi" /* certificate.p7b + identity.pk8 */
+/* iAP2 PowerSourceUpdate: current the accessory offers the iPhone. 0 = tell it
+ * not to charge; 500 = ordinary USB 2.0 data-port current. CPL_CHARGE_TXT
+ * (0..65535 mA) replaces it. */
+#define CPL_CHARGE_MA 500
+#define CPL_CHARGE_TXT CPL_DIR "/charge.txt"
 #define CPL_ICONS_DIR                                                          \
   CPL_DIR "/icons" /* OEM exit icon PNGs + optional label.txt (installer) */
 #define CPL_OEM_LABEL "BMW" /* default oemIconLabel without icons/label.txt */
@@ -78,8 +84,9 @@
  * the CIC being switched off. The first one is tried again (CPL_AUTO_RETRY takes
  * the marker's place until an automatic start finishes). A second in a row, or a
  * new CPL_HMI_CORE since the marker, counts as a crash: the marker stays, and
- * auto-open stays off until the Auto-open button is pressed. */
+ * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
+#define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: never */
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */

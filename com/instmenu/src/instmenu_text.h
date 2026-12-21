@@ -112,6 +112,11 @@
 #define T_FS0_MB_OF "%llu / %llu MB" /* copied / all */
 #define T_FS0_MB "%llu MB"           /* copied, the size not known */
 #define T_FS0_DONE "%llu MB in CICVER/fs0.img"
+/* no iDrive controller: the reason (T_CTRL_NOT_FOUND, T_HMI_UNKNOWN) over T_FS0_WAIT, counting down; after the copy
+ * T_FS0_DONE over T_FS0_REMOVE and T_FS0_DONE_NEXT */
+#define T_FS0_WAIT "Extracting FS0 to the stick in %d s" /* %d: seconds left */
+#define T_FS0_REMOVE "The stick can be removed"
+#define T_FS0_DONE_NEXT "Extract HMIMain + DSP image for support"
 #define T_FS0_NO_DIR "No CICVER folder on the stick"
 #define T_FS0_OPEN "Cannot open the flash"
 #define T_FS0_READ "Cannot read the flash"

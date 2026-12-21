@@ -497,6 +497,10 @@ static struct ap_pl *setup_session(struct ap_session *s, const struct ap_pl *req
     LOGI(TAG, "SETUP session: phone model=%s osVersion=%s sourceVersion=%s", model ? model : "",
          os ? os : "", src ? src : "");
     warn_unused_keys(req, known, "SETUP session");
+    if (server->cb.phone_ids) { /* read for the callback only: never logged */
+        const char *device = ap_pl_get_str(req, "deviceID"), *mac = ap_pl_get_str(req, "macAddress");
+        server->cb.phone_ids(server->user, device ? device : "", mac ? mac : "");
+    }
 
     ap_pl_get_uint(req, "timingPort", &timing_port);
     if (!s->ntp) {

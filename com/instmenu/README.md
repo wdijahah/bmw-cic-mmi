@@ -37,7 +37,8 @@ Every text the menu shows is in `src/instmenu_text.h`.
 
 Nothing of the menu is installed. While it is on screen the BMW screen behind it does not react to the
 knob or the buttons around it; the knob goes back to normal when the menu closes, and at the
-latest when the CIC restarts. If the menu cannot find the iDrive controller, it says so and installs nothing.
+latest when the CIC restarts. If the menu cannot find the iDrive controller, it installs nothing, and after a
+10 second countdown it extracts the FS0. Pull the stick during the countdown to skip it.
 
 Each plugin is installed by its own stick's installer, unchanged, so the result is the same as with the separate
 sticks.

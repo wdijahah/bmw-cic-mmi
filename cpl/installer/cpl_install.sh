@@ -3,11 +3,11 @@
 # CHANGED (1 when anything was installed; copie_scr.sh then reboots once). An error stops the rest of this part
 # (CPL_INSTALL_STOPPED, CPL_FAILED=1). prog "<pct> <text>" reports each step (copie_scr.sh's: the install menu's bar).
 #
-#   HDD   /mnt/hbdebug/cpl         : auxsrc, libcicplay.so, mfi/certificate.p7b + identity.pk8 (from the stick's MFI/)
+#   HDD   /mnt/hbdebug/cpl         : auxsrc, libcicplay.so, CPPlugin.xml, mfi/certificate.p7b + identity.pk8 (from the stick's MFI/)
 #   HDD   /mnt/hbdebug/cpl/icons   : OEM exit icon PNGs + optional label.txt (from the stick's ICONS/, if present)
 #   HDD   /mnt/hbdebug/cpl         : cicaalive, dspload, h264blob.bin and dvd_dm642_cpl.bin (cpl_dsp below)
-#   flash Plugins/CPL              : CPPlugin.so .xml .manifest
-#   alt   /mnt/hbuser/*/ro/Plugins/CPL (if present): CPPlugin.xml .manifest
+#   flash Plugins/CPL              : CPPlugin.so .manifest
+#   alt   /mnt/hbuser/*/ro/Plugins/CPL (if present): CPPlugin.manifest
 #   logs  /mnt/hbdebug/cpl/logs/*  -> stick CPLOGS/<n>/ (then deleted from the CIC), with sloginfo and a
 #         copy of /mnt/hbdebug/core (cpl_logs below)
 #   HDD   /mnt/hbdebug/cpl/<switch> : the files of $USB/CPLSET/ named in CPL_SWITCHES (below), as the stick says:
@@ -143,6 +143,7 @@ cpl_install() {
     cpl_dsp || return 1
     prog "50 COPYING FILES"
     inst "$CPAY/libcicplay.so" "$CDIR/libcicplay.so" 644 || return 1
+    inst "$CPAY/CPPlugin.xml" "$CDIR/CPPlugin.xml" 644 || return 1
     inst "$CPAY/auxsrc" "$CDIR/auxsrc" 755 || return 1
     # The MFi identity, from the stick's MFI/: certificate.p7b and identity.pk8 (the key, PKCS#8 DER).
     MFI="$USB/MFI"
@@ -164,7 +165,8 @@ cpl_install() {
     cpl_switches
     prog "80 INSTALLING PLUGIN"
     CCHG=0
-    for S in so xml manifest; do "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" || CCHG=1; done
+    for S in so manifest; do "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" || CCHG=1; done
+    [ -f "$CTARGET/CPPlugin.xml" ] && CCHG=1
     if [ "$CCHG" = 1 ]; then
         flush
         mount -uw /mnt/EFS_RO || mount -u -w /dev/fs0p3 /mnt/EFS_RO || {
@@ -175,7 +177,10 @@ cpl_install() {
         CGONE=
         mkdir -p "$CTARGET" || COK=0
         rm -f "$CTARGET"/.CPPlugin.*.new
-        for S in so xml manifest; do
+        if [ -f "$CTARGET/CPPlugin.xml" ]; then
+            rm -f "$CTARGET/CPPlugin.xml" && echo "CPL_FLASH_XML_REMOVED"
+        fi
+        for S in so manifest; do
             [ "$COK" = 1 ] || break
             "$V" verify "$CTARGET/CPPlugin.$S" "$CPAY/CPPlugin.$S" && continue
             if cp "$CPAY/CPPlugin.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "$CPAY/CPPlugin.$S"; then
@@ -230,7 +235,8 @@ cpl_install() {
             echo "CPL_ALT_DIR_FAIL $ALT"
             continue
         }
-        for S in xml manifest; do inst "$CPAY/CPPlugin.$S" "$ALT/CPL/CPPlugin.$S" 644; done
+        rm -f "$ALT/CPL/CPPlugin.xml"
+        inst "$CPAY/CPPlugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644
     done
     ls -l "$CTARGET" "$CDIR"
     return 0

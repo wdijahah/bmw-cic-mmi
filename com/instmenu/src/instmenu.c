@@ -22,6 +22,9 @@
  *                         "none <code>" when there is no menu), then the progress of /tmp/inst_progress is shown until
  *                         it says it is done. Bottom right of the menus: the launcher's copy of the
  *                         plugins' logs to the stick (/tmp/inst_logs).
+ *                         When the iDrive controller cannot be found (or HmiMain's layout of it cannot be read),
+ *                         there is no menu: a 10 s countdown, then Extract FS0's copy and a done screen, and
+ *                         "none <code>".
  *   instmenu restore      gives HmiMain the knob back from /tmp/instmenu.state (the launcher
  *                         runs it after the menu, in case the menu could not).
  *
@@ -117,6 +120,7 @@ extern int lmgrShowDisplayables(int *cids, int n, int display);
 #define HMI_CID 256
 #define MENU_IDLE_S 120   /* no turn or press for this long: Close */
 #define HOLD_S 8          /* the last screen (done, failed) stays this long */
+#define FS0_WAIT_S 10     /* no iDrive controller: the flash is copied to the stick after this countdown */
 #define LOGS_WAIT_S 120   /* after Close, the log copy is waited for this long at most */
 #define MAX_S (30 * 60)   /* the install may copy the flash to the stick: minutes */
 #define POLL_US 20000
@@ -471,7 +475,7 @@ enum { LOGS_NONE, LOGS_COPYING, LOGS_DONE, LOGS_ERR };
 typedef struct {
     int kind, err, pct, sel, n; /* pct < 0: a progress whose end is not known (a moving block) */
     const char *items[IM_MAX_ITEMS];
-    char title[48], sub[48], line1[64], line2[64];
+    char title[48], sub[48], line1[64], line2[64], line3[64]; /* line3: under line2, on a message only */
     int logs, logs_n, spin; /* the launcher's log copy, bottom right; spin: the animation's step */
 } screen;
 
@@ -537,6 +541,7 @@ static void paint(const screen *s) {
     }
     ctext(g_h / 8 + 62, s->line1, 3, s->err ? C_ERR : C_DIM);
     ctext(g_h / 2 + 20, s->line2, 2, C_FG);
+    if (s->line3[0]) ctext(g_h / 2 + 44, s->line3, 2, C_FG);
 }
 
 static void show(const screen *s) {
@@ -830,7 +835,9 @@ static int fs0_fail(screen *s, const char *code, const char *why) {
     return -1;
 }
 
-static int extract_fs0(knob_t *k, unsigned long *check0) {
+/* The copy, with its progress bar. hold_s: how long "Copied" stays up; copied: the bytes copied (may be 0).
+ * 0 copied, -1 failed (its screen shown for HOLD_S). */
+static int extract_fs0(knob_t *k, unsigned long *check0, int hold_s, unsigned long long *copied) {
     static const char *small[][2] = {{"/etc/L6Version.txt", "L6Version.txt"},
                                      {"/mnt/hbdata/.version", "hbdata.version"},
                                      {"/etc/starter.cfg", "starter.cfg"}};
@@ -902,12 +909,68 @@ static int extract_fs0(knob_t *k, unsigned long *check0) {
     if (rename(CICVER "/fs0.img.part", CICVER "/fs0.img") != 0) return fs0_fail(&s, "instmenu.fs0.write_failed", T_FS0_WRITE);
     sync();
     say("fs0: %llu bytes copied", done);
+    if (copied) *copied = done;
     s.pct = 100;
     strcpy(s.sub, T_COPIED);
     snprintf(s.line1, sizeof s.line1, T_FS0_DONE, done >> 20);
     show(&s);
-    sleep(3);
+    if (hold_s > 0) sleep(hold_s);
     return 0;
+}
+
+/* ---- no iDrive controller: the flash is copied to the stick by itself, after a countdown ---- */
+
+/* The countdown: why there is no menu, and in how many seconds the copy starts. */
+static void fs0_wait_screen(screen *s, const char *why, int left) {
+    memset(s, 0, sizeof *s);
+    s->kind = SCR_MSG;
+    s->err = 1;
+    im_copy(s->title, T_TITLE, sizeof s->title);
+    im_copy(s->line1, why, sizeof s->line1);
+    snprintf(s->line2, sizeof s->line2, T_FS0_WAIT, left);
+}
+
+/* After the copy: where it is, and what to take from it for support. */
+static void fs0_done_screen(screen *s, unsigned long long bytes) {
+    memset(s, 0, sizeof *s);
+    s->kind = SCR_MSG;
+    im_copy(s->title, T_EXTRACT_FS0, sizeof s->title);
+    snprintf(s->line1, sizeof s->line1, T_FS0_DONE, bytes >> 20);
+    im_copy(s->line2, T_FS0_REMOVE, sizeof s->line2);
+    im_copy(s->line3, T_FS0_DONE_NEXT, sizeof s->line3);
+}
+
+/* The menu cannot run without the knob (code, why: as give_up's). Instead of only saying so, counts down FS0_WAIT_S,
+ * copies the flash to CICVER/ as Extract FS0 does (what adding support for the CIC's software takes), shows where it
+ * is, and tells the launcher that nothing is installed. No controller is muted here: k->fd is closed. */
+static int no_controller_fs0(knob_t *k, const char *code, const char *why) {
+    screen s;
+    unsigned long t0 = now_ms(), check0 = t0;
+    unsigned long long bytes = 0;
+    int left = -1, rc = -1;
+    char c[64];
+    say("ERROR %s: extracting FS0 in %d s", code, FS0_WAIT_S);
+    k->n = 0; /* nothing muted, nothing to keep muted */
+    for (;;) {
+        int l = FS0_WAIT_S - (int)((now_ms() - t0) / 1000);
+        if (g_stop) { say("fs0: stopped by a signal before the copy"); break; }
+        if (!stick_present()) { say("fs0: stick removed before the copy"); break; }
+        if (l <= 0) { rc = extract_fs0(k, &check0, 0, &bytes); break; }
+        if (l != left) {
+            left = l;
+            fs0_wait_screen(&s, why, l);
+            show(&s);
+        }
+        usleep(200000);
+    }
+    if (rc == 0) {
+        fs0_done_screen(&s, bytes);
+        show(&s);
+    }
+    snprintf(c, sizeof c, "none %s", code);
+    write_choice(c);
+    if (rc == 0) sleep(HOLD_S);
+    return 3;
 }
 
 /* ---- the menu and the progress ---- */
@@ -1132,14 +1195,14 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     if ((rc = im_layout_read(&k.io, base, &k.l, &which)) != IM_OK) {
         say("layout: code %d at %s", rc, which);
         close(k.fd);
-        return give_up("instmenu.ctrl.layout", T_HMI_UNKNOWN);
+        return no_controller_fs0(&k, "instmenu.ctrl.layout", T_HMI_UNKNOWN);
     }
     for (i = 0; i < IM_KINDS; i++)
         say("%s: controller vtable 0x%08x, gate +0x%x, proxy +0x%x, turn member +0x%x, push member +0x%x", kKind[i],
             k.l.k[i].vt_ctrl, k.l.k[i].gate, k.l.k[i].proxy, k.l.k[i].m_turn, k.l.k[i].m_push);
     if (find_controllers(&k.io, k.fd, &k.l, k.c, &k.n) != IM_OK) {
         close(k.fd);
-        return give_up("instmenu.ctrl.not_found", T_CTRL_NOT_FOUND);
+        return no_controller_fs0(&k, "instmenu.ctrl.not_found", T_CTRL_NOT_FOUND);
     }
     for (i = 0; i < k.n; i++) {
         if (im_read_knob(&k.io, &k.l, &k.c[i]) != IM_OK) say("controller %d: knob read: errno %d", i, errno);
@@ -1151,7 +1214,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     }
     if (!nccs) { /* the other kind alone: not the car's knob on any CIC seen, and the menu could not be left with it */
         close(k.fd);
-        return give_up("instmenu.ctrl.not_found", T_CTRL_NOT_FOUND);
+        return no_controller_fs0(&k, "instmenu.ctrl.not_found", T_CTRL_NOT_FOUND);
     }
     for (i = 0; i < k.n; i++) {
         if ((rc = im_mute(&k.io, &k.c[i])) != IM_OK) {
@@ -1246,7 +1309,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
                 n = ncfg;
                 idle0 = now_ms();
             } else if (!strcmp(code, "back") || !strcmp(code, "fs0")) {
-                if (!strcmp(code, "fs0")) extract_fs0(&k, &check0);
+                if (!strcmp(code, "fs0")) extract_fs0(&k, &check0, 3, 0);
                 items = mainv;
                 n = nmain;
                 main_menu_screen(&s, items, n, support);

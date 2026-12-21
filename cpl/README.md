@@ -99,6 +99,49 @@ The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`,
 
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
 
+## Dark mode
+
+**Apple CarPlay > Dark mode** sets when CarPlay is dark. A choice applies at once; only in a session that began with "Never" it applies from the next Connect. It is kept in `/mnt/hbdebug/cpl/dark.txt`, which the installer never touches.
+
+- **Never** (default): CarPlay looks as it did without this setting.
+- **With lights on**: while the dipped beam is on, also in daylight when it rains.
+- **At night**: by the car's own day / night signal, which the CIC's map follows when its colours are automatic. A car that does not send it gets "With lights on".
+- **Always**.
+
+"With lights on" and "At night" need the car's signals. The line under the choices shows what the car says now.
+
+## Settings on the CIC (Settings button)
+
+The CarPlay page has three buttons, Connect, Disconnect and **Settings**, then a blank line and the status line
+("Waiting" while there is nothing else to say). Settings opens a page with two rows, each with BMW's own checkbox:
+pushing a row switches it on or off, and the page stays open. Back goes to the CarPlay page:
+
+| Row | File in `/mnt/hbdebug/cpl` | Takes effect |
+| --- | --- | --- |
+| Logging | `logs.on` (on) | `plugin.log` at once, the session's logs (`cicplay.log` and the rest) from the next Connect |
+| Auto-open | `autostart.off` (off) | at once |
+
+The tick is how the setting really is: if its file cannot be written or removed, the setting and its tick stay as they
+were and the line under the rows says "Not saved". If auto-open cannot run, its row says why: "Auto-open (crash)",
+"(noHMI)", "(noUSB)" or "(pause)"; after a crash and while paused its tick is off. Auto-open is the
+same switch as **Auto-open** in the install menu's **Config**. Everything else is set from the stick (the install menu or
+`CPLSET/`). A stick installed later also sets these two: `autostart.off` as the stick has it, `logs.on` only when
+the stick has it.
+
+The page is a plain RHMI state. Its rows are `checkbox` components: `model` is a `raBoolModel` (the tick, sent with
+`PluginApp::updateModel(unsigned, bool)`), `textModel` the text. HmiMain does not move the tick when a row is pushed, it
+only shows the model. The blank line and the "Not saved" line are labels with property 2 (selectable) off, as in BMW's own
+pages, so the knob passes over them. The page's title is its hmiState's `textModel`, so it can be translated, with the English title in
+`text`. The texts and ticks come from libcicplay.so, which the Settings button loads as Connect does; should HmiMain lack
+that `updateModel`, a row that is on has a `*` before its name.
+
+## Charging current (`CPLSET/charge.txt`)
+
+The iAP2 accessory advertises how much current it can supply. Put a number in `CPLSET/charge.txt` on the USB stick
+to set it (`0..65535` mA, default `500`). `0` restores the old behavior, where the iPhone stops charging when
+CarPlay starts. `500` mA is the standard USB 2.0 data-port maximum and matches the CIC glovebox port; the car's
+hardware still limits the actual draw. Lower it to `300` or `0` if the link is unstable. Reinstall after changing it.
+
 ## CIC messages over CarPlay
 
 An empty file `popups.on` in `CPLSET/` on the stick lets the CIC's own popups (Check Control messages, "Ignition
@@ -121,16 +164,25 @@ Known: the picture may flicker once just after it appears. Off, none of this run
 
 ## Languages
 
-The CarPlay page follows the language set on the CIC: the button labels, the settings line under them and the status
-line are shown in English, German, French, Italian, Spanish, Dutch, Portuguese or Polish (any other language: English).
-CPPlugin.so reads the CIC's RHMI data model `mmi.language` the same way it reads `vehicle.location`, so no HmiMain
-addresses are involved and every supported build gets it; a language change shows up while the page is open. Texts go
-to the CIC as UTF-16, so accents and Polish letters come out right.
+The CarPlay page follows the language set on the CIC: the button labels, the settings page with its title and the
+status line are shown in English, German, French, Italian, Spanish, Dutch, Portuguese or Polish (any other language:
+English).
+CPPlugin.so looks once a second, and when the page opens, at which language HmiMain shows its own menus in, so a
+language that is known late or changed shows up while the page is open. It finds this through HmiMain's exported symbols
+(`TextDatabaseSubsystem::m_pInstance` and the vtables of the objects behind it), not by address, and checks the objects'
+classes before reading; the layout behind them was checked on B1107-501-1123S only. If it is not found,
+CPPlugin.so uses the RHMI data model `mmi.language`, read like `vehicle.location` and asked for when the page opens, on
+Connect and on Settings and its rows until the CIC has sent it once. Texts go to the CIC as UTF-16, so accents and
+Polish letters come out right (should HmiMain lack the functions for that, as Latin-1, with the Polish letters written without their accents).
 
 The English texts are in `src/cic/cpl_messages.h`, their translations in `src/cic/cpl_i18n.h`. CPPlugin.so (NOR flash)
-holds only the button labels and the settings words; every other text is translated by libcicplay.so, so a status
+holds only the button labels and the idle status "Waiting"; every other text is translated by libcicplay.so, so a status
 shown before libcicplay.so is loaded (for example "Corrupt Install") stays English. `plugin.log` is always English and
-records the CIC's language number (`mmi.language=`).
+records both language numbers and every request, answer and page update.
+
+## Phones
+
+**Apple CarPlay > Phones** lists the phones paired for wireless CarPlay, in the order they are called: the main phone (if one is chosen), then the one used last, then the rest. Press a phone to connect it now, make it the main phone or remove it; "Add a phone" calls nobody until a new one has paired. A phone that is removed must also forget the car before it can pair again. The list is `/mnt/hbdebug/cpl/state/bt_bonds.txt`. By cable the phone that is plugged in is used.
 
 ## Android Auto on the same CIC
 

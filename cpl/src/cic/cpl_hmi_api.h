@@ -14,7 +14,20 @@
 extern "C" {
 #endif
 
-#define CPL_HMI_API_VERSION 1
+#define CPL_HMI_API_VERSION 6
+
+/* What on_phones is told: a page shown, or a button of the "Phones" pages pressed. */
+enum {
+    CPL_PHONES_SHOW,      /* the list is shown: fill it */
+    CPL_PHONES_OPEN,      /* the button on the CarPlay page */
+    CPL_PHONE_SHOW,       /* the page of one phone is shown */
+    CPL_PHONES_ADD,
+    CPL_PHONE_CONNECT,
+    CPL_PHONE_MAIN,
+    CPL_PHONE_REMOVE,
+    CPL_PHONE_ROW = 16    /* + the row */
+};
+#define CPL_PHONE_ROWS 6
 
 /* Callbacks provided by CPPlugin.so (NOR flash) to libcicplay.so's HMI module. */
 typedef struct cpl_hmi_host {
@@ -25,6 +38,7 @@ typedef struct cpl_hmi_host {
     unsigned long hmi_pu_fn;     /* IbaCurrentPU address used to capture hmi_pu, or 0 */
     int logs_on;                 /* initial logging state from cpl_create */
     void (*ui)(void *app, unsigned model, const char *text);
+    int (*tick)(void *app, unsigned model, int on);   /* a raBoolModel; 0: this HmiMain has no updateModel for it */
     void (*trigger_event)(void *app, unsigned event_id);
     void (*location_activate)(void *app);
 } cpl_hmi_host;
@@ -34,9 +48,10 @@ typedef struct cpl_hmi_ops {
     int version;
     void (*on_connect)(void *app);
     void (*on_disconnect)(void *app);
-    void (*on_auto)(void *app);
     void (*on_logs)(void *app, int on);
     void (*on_page_open)(void *app);
+    void (*on_phones)(void *app, int what); /* CPL_PHONE*_* */
+    void (*on_dark)(void *app, int mode); /* "Dark mode" page opened or a choice made (dark_mode.h) */
     void (*on_keys)(const unsigned *values, unsigned valid);
     void (*on_focus)(int gained, int has_val);
     void (*on_visible)(int vis);
