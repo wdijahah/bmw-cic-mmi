@@ -160,7 +160,7 @@ CarPlay session is on screen:
   B1203-490-1135A and B1203-490-1215A.
 - MENU then reaches the page too and does what `buttons.txt` says (default `home`); `option` (`cic_home`) leaves.
 
-Known: the picture may flicker once just after it appears. Off, none of this runs and nothing of HmiMain is hooked.
+Off, none of this runs and nothing of HmiMain is hooked.
 
 ## Languages
 
