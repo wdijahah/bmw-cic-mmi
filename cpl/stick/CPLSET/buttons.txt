@@ -3,7 +3,8 @@
 # Omitted buttons keep their defaults. Invalid lines are logged and ignored.
 #
 # SINGLE BUTTONS (any single action)
-#   menu option media radio tel nav   iDrive hardkeys (while CarPlay is shown)
+#   menu option media radio tel nav   iDrive hardkeys (while CarPlay is shown; tel=phone or call also from
+#                   any other screen while a CarPlay session runs, as mfl_tel=call)
 #   back            iDrive BACK (while CarPlay is shown)
 #   knob_press      iDrive knob, pushed (while CarPlay is shown)
 #   tilt_up tilt_down tilt_left tilt_right
@@ -12,6 +13,11 @@
 #   mfl_tel         Steering-wheel telephone button
 #   mfl_wheel_press Steering-wheel scroll wheel, short push (F-series)
 #   mfl_wheel_hold  Steering-wheel scroll wheel, held 0.7 s or longer (F-series)
+#   nav_outside     iDrive NAV hardkey while a CarPlay session runs but CarPlay is NOT shown (CIC screens, radio...):
+#                   stock (default: BMW navigation), or maps / now_playing / phone / music to open that CarPlay screen
+#   call_list       on (default) / off. On: when mfl_tel=call or tel=phone opens CarPlay's Phone list, the steering-wheel skip
+#                   buttons move through the list and the telephone button calls the highlighted entry, until a call
+#                   starts, another key is used or 10 s pass without a press; then skip changes tracks again
 #
 # TWO-WAY INPUTS (skip, knob, stock)
 #   mfl_skip        Steering-wheel track skip buttons
@@ -51,7 +57,8 @@
 #   pause        Media Pause
 #   next         Next track
 #   prev         Previous track (most players first restart a song that is already under way)
-#   call         Answer ringing / end active call (even when hidden), else CarPlay Phone
+#   call         Answer ringing / end active call (even when hidden), else CarPlay Phone (from any screen while
+#                a CarPlay session runs: CarPlay comes up; no session or camera view: the stock CIC phone)
 #   call_only    Answer ringing / end active call, else pass through to stock BMW phone
 #   call_accept  Answer call (Telephony Hook Switch)
 #   call_end     End call (Telephony Drop)
@@ -83,3 +90,5 @@ mfl_wheel=skip
 mfl_wheel_press=play_pause
 mfl_wheel_hold=stock
 mfl_wheel_inverted=0
+nav_outside=stock
+call_list=on

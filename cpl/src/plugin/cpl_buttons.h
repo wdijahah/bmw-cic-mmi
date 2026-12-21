@@ -25,6 +25,11 @@
  *   knob_press=select
  *   back=back
  *   tilt_up=pan (tilt_down, tilt_left, tilt_right)
+ *   call_list=on           (off: the steering wheel's skip always does what mfl_skip says; on: after mfl_tel=call or
+ *                           tel=phone has opened CarPlay's Phone list, skip moves through it and the call button dials,
+ *                           call_list.h)
+ *   nav_outside=stock      (maps, now_playing, phone, music: NAV while a CarPlay session runs but CarPlay is not on
+ *                           screen opens that CarPlay screen; stock: BMW navigation, as without a session)
  *
  * An input with two directions (mfl_skip, panel_skip, mfl_wheel, knob) takes a pair action; each of its directions can
  * also be set on its own (mfl_wheel_up=..., see cpl_button_dir_action) to any single-button action.
@@ -107,6 +112,8 @@ enum CplButtonParseErr {
 struct CplButtonConfig {
     unsigned char action[CPL_BTN_COUNT];
     unsigned char mfl_wheel_inverted;  /* 1: the scroll wheel's pair action the other way round (cpl_button_dir_action) */
+    unsigned char nav_outside;         /* NAV with CarPlay not on screen: CPL_ACT_STOCK, or a requestUI action */
+    unsigned char call_list;           /* 1: list mode after the call button opens the Phone list (call_list.h) */
 };
 
 struct CplButtonParseStats {
@@ -155,6 +162,8 @@ static void cpl_buttons_defaults(struct CplButtonConfig* cfg) {
     cfg->action[CPL_BTN_MFL_WHEEL] = CPL_ACT_SKIP;
     cfg->action[CPL_BTN_MFL_WHEEL_PRESS] = CPL_ACT_PLAY_PAUSE;
     cfg->mfl_wheel_inverted = 0;
+    cfg->nav_outside = CPL_ACT_STOCK;
+    cfg->call_list = 1;
 }
 
 static const char* cpl_button_name(int btn) {
@@ -246,6 +255,12 @@ static int cpl_button_pair_on(const struct CplButtonConfig* cfg, int pair) {
     return cpl_button_dir_action(cfg, pair, 0) != CPL_ACT_STOCK || cpl_button_dir_action(cfg, pair, 1) != CPL_ACT_STOCK;
 }
 
+/* nav_outside: stock, or an action that opens a CarPlay screen (requestUI). */
+static int cpl_button_outside_valid(int act) {
+    return act == CPL_ACT_STOCK || act == CPL_ACT_MAPS || act == CPL_ACT_NOW_PLAYING ||
+           act == CPL_ACT_PHONE || act == CPL_ACT_MUSIC;
+}
+
 static int cpl_button_parse_id(const char* s, unsigned len) {
     int i;
     if (cpl_btn_eq_ci(s, len, "menu")) return CPL_BTN_MENU;
@@ -308,7 +323,7 @@ static int cpl_button_any_tui(const struct CplButtonConfig* cfg) {
     for (i = 0; i < CPL_BTN_TUI_COUNT; ++i) {
         if (cfg->action[i] != CPL_ACT_STOCK) return 1;
     }
-    return 0;
+    return cfg->nav_outside != CPL_ACT_STOCK;
 }
 
 static int cpl_button_has_cic_home(const struct CplButtonConfig* cfg) {
@@ -406,6 +421,36 @@ static void cpl_buttons_parse(const char* buf, unsigned len, struct CplButtonCon
                 continue;
             }
             cfg->mfl_wheel_inverted = (unsigned char)on;
+            if (stats) ++stats->applied;
+            continue;
+        }
+        if (cpl_btn_eq_ci(buf + k0, k1 - k0, "call_list")) {
+            int on = cpl_btn_eq_ci(buf + v0, v1 - v0, "on");
+            if (!on && !cpl_btn_eq_ci(buf + v0, v1 - v0, "off")) {
+                if (stats) ++stats->errors;
+                if (on_err) {
+                    cpl_btn_copy_tok(kbuf, sizeof kbuf, buf + k0, k1 - k0);
+                    cpl_btn_copy_tok(vbuf, sizeof vbuf, buf + v0, v1 - v0);
+                    on_err(err_ctx, line_no, CPL_BTN_ERR_ACTION, kbuf, vbuf);
+                }
+                continue;
+            }
+            cfg->call_list = (unsigned char)on;
+            if (stats) ++stats->applied;
+            continue;
+        }
+        if (cpl_btn_eq_ci(buf + k0, k1 - k0, "nav_outside")) {
+            act = cpl_button_parse_action(buf + v0, v1 - v0);
+            if (act < 0 || !cpl_button_outside_valid(act)) {
+                if (stats) ++stats->errors;
+                if (on_err) {
+                    cpl_btn_copy_tok(kbuf, sizeof kbuf, buf + k0, k1 - k0);
+                    cpl_btn_copy_tok(vbuf, sizeof vbuf, buf + v0, v1 - v0);
+                    on_err(err_ctx, line_no, act < 0 ? CPL_BTN_ERR_ACTION : CPL_BTN_ERR_COMBO, kbuf, vbuf);
+                }
+                continue;
+            }
+            cfg->nav_outside = (unsigned char)act;
             if (stats) ++stats->applied;
             continue;
         }
