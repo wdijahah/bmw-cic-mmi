@@ -4249,7 +4249,7 @@ static GpsRawBuild kGpsRawBuilds[] = {
     {"B1107-501-1123Q (Build 41)",
      0x09219d3cUL, 0x08c14e84UL, 0x2f962f86UL, 0x2fe62fc6UL,
      0x0921a314UL, 0x08c12558UL, 0x2f962f86UL, 0x2fe62fc6UL},
-    /* HmiMain B1107-501-1123O Build 38 (M11482A): handlers equal 1123S's byte for byte */
+    /* HmiMain B1107-501-1123O Build 38 (M11482A): handlers equal 1123S's but for literals */
     {"B1107-501-1123O (Build 38)",
      0x0921996cUL, 0x08c14b68UL, 0x2f962f86UL, 0x2fe62fc6UL,
      0x09219f44UL, 0x08c1223cUL, 0x2f962f86UL, 0x2fe62fc6UL},
