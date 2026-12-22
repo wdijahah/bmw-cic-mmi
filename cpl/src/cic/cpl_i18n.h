@@ -24,7 +24,7 @@ enum {
 };
 
 /* The CIC's language number -> column. Mapped are 1 de, 2 and 3 en, 4 es, 5 it,
- * 6 fr, 7 and 8 nl, 17 pt, 18 pl; every other number is shown in English. */
+ * 6 fr, 7 and 8 nl, 13 ru, 17 pt, 18 pl; every other number is shown in English. */
 static int cpl_lang_from_cic(int cic) {
     static const unsigned char kByCic[19] = {
         CPL_LANG_EN, CPL_LANG_DE, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_ES, CPL_LANG_IT, CPL_LANG_FR, CPL_LANG_NL,
@@ -48,7 +48,7 @@ static const char kCplWords[] =
     "Ligar|Desligar|Definições|Em espera\n"   /* pt */
     "Połącz|Rozłącz|Ustawienia|Oczekiwanie\n"   /* pl */
     "Подключить|Отключить|Настройки|Ожидайте\n";  /* ru */
-      
+
 
 /* Appends word (CPL_W_*) in lang to out (at most cap - 1 bytes in all); returns the new length. */
 static unsigned cpl_word_put(char *out, unsigned len, unsigned cap, int word, int lang) {
