@@ -340,6 +340,23 @@ static volatile int g_live_disp = 0;      /* CarPlay video on screen */
 static volatile int g_live_user = 0;      /* user wants CarPlay on screen */
 static volatile int g_focus_left = 0;     /* picture left by a focus loss (MENU, PDC...) */
 static long g_live_disp_ms = 0;
+/* Video can be on (L1) before HMI puts page 410 in front. Cold boot can lose
+   the one EVENT_OPEN_CP, leaving iDrive input with the main menu. Retry from
+   auto_tick until page 410 reports visible or focus. */
+enum { CPL_PAGE_OPEN_RETRY_MS = 1000, CPL_PAGE_OPEN_RETRIES = 20 };
+static volatile int g_page_open_pending = 0;
+static int g_page_open_tries = 0;
+static long g_page_open_due = 0;
+static void page_open_confirm(void) {
+    if (!g_page_open_pending) return;
+    g_page_open_pending = 0;
+    clog_val("page 410 open confirmed, retries", g_page_open_tries);
+}
+static void page_open_arm(void) {
+    g_page_open_tries = 0;
+    g_page_open_due = mono_ms() + CPL_PAGE_OPEN_RETRY_MS;
+    g_page_open_pending = 1;
+}
 static volatile int g_session_shown = 0;  /* a DSP picture was on screen in this session */
 static volatile int g_bye = 0;            /* Disconnect pressed since the last Connect */
 /* Background audio (MENU keeps the sound). See "background audio" below. */
@@ -547,6 +564,7 @@ static void cp_forward_key(const unsigned* v, unsigned valid) {
 static int cam_page_event(int shown, int is_vis);
 static void focus_event(int gained, int has_val) {
     if (g_logs && has_val) clog_val("focus event, gained", gained);
+    if (gained > 0) page_open_confirm();
     if (cam_page_event(gained, 0)) return;
     tilt_release("focus event");   /* the key-up may go to another page */
     tui_keys_release("focus event");
@@ -587,6 +605,7 @@ static void key_event(int focus, const unsigned* values, unsigned valid) {
 static void visible_event(int vis) {
     if (g_logs) clog_val("page 410 visible (-1 not known)", vis);
     if (vis < 0) return;
+    if (vis > 0) page_open_confirm();
     if (!vis) { tilt_release("page hidden"); tui_keys_release("page hidden"); }
     if (cam_page_event(vis, 1)) return;
     if (g_live_disp) {
@@ -1240,6 +1259,28 @@ static void cam_event(void* app, unsigned e) {
         clog_val("camera guard: page event held back", (int)e); return;
     }
     g_cam_open = 0; host_trigger(app, e);
+}
+/* HMI thread, auto_tick: EVENT_OPEN_CP(402) is fire-and-forget. If page 410
+   was not reported visible/focused after display ON, resend it once a second
+   for up to 20 tries while CarPlay stays on screen. */
+static void page_open_tick(void* app, long now) {
+    if (!g_page_open_pending) return;
+    if (!g_live_disp || !g_live_user || !g_cp_polling || g_bye) {
+        g_page_open_pending = 0;
+        clog("page 410 open wait cancelled (display/session gone)");
+        return;
+    }
+    if (g_cam || g_cam_open) return;     /* the guard sends the open after the view */
+    if ((long)(now - g_page_open_due) < 0) return;
+    if (g_page_open_tries >= CPL_PAGE_OPEN_RETRIES) {
+        g_page_open_pending = 0;
+        clog_val("page 410 still not visible, open retries exhausted", g_page_open_tries);
+        return;
+    }
+    ++g_page_open_tries;
+    g_page_open_due = now + CPL_PAGE_OPEN_RETRY_MS;
+    clog_val("page 410 not visible, resending EVENT_OPEN_CP", g_page_open_tries);
+    cam_event(app, EVENT_OPEN_CP);
 }
 /* Menu alpha 0 and the show list {CPL_L1_CID_NONE}, each followed by cicplay_l1_assert (a list without cid 28 disables
  * gf 6). menu_hold re-applies it at most every 500 ms only after HmiMain issues its own list (applyLayerSetup replaces
@@ -2056,9 +2097,12 @@ struct NativeBackend {
             g_live_disp = 1; g_live_disp_ms = mono_ms();
             src_away_clear();
             clog("display ON");
+            /* Only the cold-start path retries: returning from background audio or the camera guard
+               happens after page 410 is already in front, so there is no new visible event to confirm. */
+            page_open_arm();
             cam_event(app, EVENT_OPEN_CP);
         } else if (g_live_disp && (str_eq(s, CPL_MSG_PLAYER_STOPPED) || str_eq(s, CPL_MSG_PLAYER_ERROR) || str_eq(s, CPL_MSG_PLAYER_STOPPING))) {
-            g_live_disp = 0; clog("display OFF");
+            g_live_disp = 0; g_page_open_pending = 0; clog("display OFF");
             tilt_release("display off");
             tui_keys_release("display off");
             if (g_live_user) cam_event(app, EVENT_MAIN);
@@ -2386,6 +2430,7 @@ static void auto_tick(void* app) {
     /* During a close the route is not polled: the unregister (a poll) comes last, after
        cicaalive ended and 0x80 is released. */
     cam_tick();   /* once per tick, before anything of ours is shown; also while closing */
+    page_open_tick(app, now);
     if (g_auto_player.phase == AUTO_STOPPING) g_rgb_pending_ms = mono_ms();
     else {
         const char* why = rgb_tick();
