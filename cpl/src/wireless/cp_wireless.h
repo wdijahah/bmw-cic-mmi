@@ -57,7 +57,7 @@ const char *cp_wireless_failed_step(void);
 
 /* 1 once the WLAN RX thread has ended by itself (bulk IN failed: the dongle was unplugged or its USB failed). Nothing
  * comes from the phone after that: the session cannot go on. At once, also with no traffic to the phone. */
-int cp_wireless_dongle_gone(const struct cp_wireless *w);
+int cp_wireless_dongle_gone(struct cp_wireless *w);
 const char *cp_wireless_ssid(const struct cp_wireless *w);
 const char *cp_wireless_passphrase(const struct cp_wireless *w);
 /* If a phone has paired over Bluetooth since the last call: a new Wi-Fi passphrase, its WPA2 key in the access point

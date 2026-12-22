@@ -21,6 +21,7 @@
 #include "cp_log.h"
 #include "net/cp_ctrl.h"
 #include "net/cp_dhcpd.h"
+#include "net/cp_logpage.h"
 #include "net/cp_mdns.h"
 #include "net/cp_net_eth.h"
 #include "wireless/ap_mlme.h"
@@ -92,6 +93,8 @@ struct snd_item {
 
 struct snd_stats {
     unsigned sent, failed, dropped, slow, max_ms;
+    unsigned fail_run;      /* failed sends in a row: the dongle is gone when every send fails */
+    uint64_t fail_since;    /* the first of them */
 };
 
 struct cp_wireless {
@@ -113,6 +116,7 @@ struct cp_wireless {
     struct cp_dhcpd *dhcpd;
     struct cp_mdns *mdns;
     struct cp_ctrl *ctrl;
+    struct cp_logpage *logpage;
     struct bt_stack *bt;
     uint8_t shut_out[AP_SHUT_OUT_MAX][6]; /* as last given to mlme */
     int shut_out_n;
@@ -310,10 +314,14 @@ static void *snd_thread_main(void *arg)
         w->snd_busy_since = 0;
         w->snd_head = (w->snd_head + 1u) % SND_SLOTS;
         w->snd_count--;
-        if (rc == 0)
+        if (rc == 0) {
             w->snd.sent++;
-        else
+            w->snd.fail_run = 0;
+        } else {
             w->snd.failed++;
+            if (!w->snd.fail_run++)
+                w->snd.fail_since = mono_ms();
+        }
         if (ms > w->snd.max_ms)
             w->snd.max_ms = ms;
         if (ms >= SND_SLOW_MS || rc != 0) {
@@ -1001,6 +1009,7 @@ struct cp_wireless *cp_wireless_start(struct rtl_usb *wlan_usb, struct bt_hci_us
     w->ctrl = cp_ctrl_start(&ccfg);
     if (!w->dhcpd || !w->mdns || !w->ctrl) /* the phone could join and nothing more */
         goto fail;
+    w->logpage = cp_logpage_start();
 
     /* 5. Start WLAN RX thread. */
     if (pthread_create(&w->rx_thread, NULL, rx_thread_main, w) != 0)
@@ -1054,6 +1063,8 @@ void cp_wireless_stop(struct cp_wireless *w)
     /* After the RX thread, which is what calls cp_ctrl_joined, _left and _found. */
     cp_ctrl_stop(w->ctrl);
     w->ctrl = NULL;
+    cp_logpage_stop(w->logpage);
+    w->logpage = NULL;
     if (w->mdns) {
         cp_mdns_stop(w->mdns);
         w->mdns = NULL;
@@ -1123,7 +1134,20 @@ const char *cp_wireless_ipv6(const struct cp_wireless *w)
     return (w && w->net) ? cp_net_eth_ipv6_text(w->net) : "";
 }
 int cp_wireless_channel(const struct cp_wireless *w) { return w ? (int)w->channel : 36; }
-int cp_wireless_dongle_gone(const struct cp_wireless *w) { return w ? w->rx_ended : 0; }
+/* 1: the RX thread ended by itself, or every send to the dongle has failed for 3 s (at least 4 of them): it was pulled
+ * out or died. */
+int cp_wireless_dongle_gone(struct cp_wireless *w)
+{
+    int gone;
+    if (!w)
+        return 0;
+    if (w->rx_ended)
+        return 1;
+    pthread_mutex_lock(&w->snd_lock);
+    gone = w->snd.fail_run >= 4u && mono_ms() - w->snd.fail_since >= 3000u;
+    pthread_mutex_unlock(&w->snd_lock);
+    return gone;
+}
 
 int cp_wireless_page_phone(struct cp_wireless *w, int force)
 {

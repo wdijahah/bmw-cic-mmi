@@ -303,6 +303,10 @@ const char *iap2_message_name(uint16_t message_id)
     case 0x1D03: return "identification-rejected";
     case 0x4154: return "start-call-state-updates";
     case 0x4155: return "call-state-update";
+    case 0x415a: return "initiate-call";
+    case 0x4170: return "start-list-updates";
+    case 0x4171: return "list-update";
+    case 0x4172: return "stop-list-updates";
     case 0x4157: return "start-communications-updates";
     case 0x4158: return "communications-update";
     case 0x4300: return "carplay-availability";
@@ -318,6 +322,7 @@ const char *iap2_message_name(uint16_t message_id)
     case 0x5200: return "start-route-guidance-updates";
     case 0x5201: return "route-guidance-update";
     case 0x5202: return "route-guidance-maneuver-update";
+    case 0x5204: return "lane-guidance-update";
     case 0x5702: return "request-wifi-configuration";
     case 0x5703: return "accessory-wifi-configuration";
     case 0xAA00: return "request-certificate";

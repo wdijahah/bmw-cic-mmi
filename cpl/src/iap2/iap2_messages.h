@@ -21,6 +21,10 @@ enum {
 
     IAP2_MSG_START_CALL_STATE_UPDATES = 0x4154,
     IAP2_MSG_CALL_STATE_UPDATE = 0x4155,
+    IAP2_MSG_INITIATE_CALL = 0x415A,
+    IAP2_MSG_START_LIST_UPDATES = 0x4170,    /* the recent calls (calls-list.on, iap2_recents) */
+    IAP2_MSG_LIST_UPDATE = 0x4171,
+    IAP2_MSG_STOP_LIST_UPDATES = 0x4172,
     IAP2_MSG_STOP_CALL_STATE_UPDATES = 0x4156,
     IAP2_MSG_START_COMMUNICATIONS_UPDATES = 0x4157,
     IAP2_MSG_COMMUNICATIONS_UPDATE = 0x4158,
@@ -35,10 +39,12 @@ enum {
     IAP2_MSG_START_NOW_PLAYING_UPDATES = 0x5000,
     IAP2_MSG_NOW_PLAYING_UPDATE = 0x5001,
     IAP2_MSG_STOP_NOW_PLAYING_UPDATES = 0x5002,
+    IAP2_MSG_SET_NOW_PLAYING_INFORMATION = 0x5003,
     IAP2_MSG_START_ROUTE_GUIDANCE_UPDATES = 0x5200,
     IAP2_MSG_ROUTE_GUIDANCE_UPDATE = 0x5201,
     IAP2_MSG_ROUTE_GUIDANCE_MANEUVER_UPDATE = 0x5202,
     IAP2_MSG_STOP_ROUTE_GUIDANCE_UPDATES = 0x5203,
+    IAP2_MSG_LANE_GUIDANCE_UPDATE = 0x5204,
 
     IAP2_MSG_REQUEST_ACCESSORY_WIFI_CONFIGURATION = 0x5702,
     IAP2_MSG_ACCESSORY_WIFI_CONFIGURATION = 0x5703,
@@ -86,13 +92,15 @@ int iap2_parse_mac(const char *text, uint8_t out[6]);
 /* Each builder appends the message body (parameter list) to `b`. Check
  * b->failed afterwards. The config must already be validated. */
 
-/* 0x1D01 IdentificationInformation, wireless variant. */
+/* 0x1D01 IdentificationInformation, wireless variant. with_lanes declares lane
+ * guidance (0x5204); without it the body is what it was before lanes existed. */
 void iap2_build_identification(struct iap2_buf *b, const struct iap2_wireless_config *config,
-                               int with_location);
+                               int with_location, int with_lanes);
 /* 0x1D01 IdentificationInformation, wired variant. */
 void iap2_build_identification_wired(struct iap2_buf *b, const struct iap2_wired_config *config,
-                                     int with_location);
+                                     int with_location, int with_lanes);
 /* 0xFFFB LocationInformation: parameter 0 is the NMEA text. */
+void iap2_build_queue_index(struct iap2_buf *b, uint32_t index);
 void iap2_build_location(struct iap2_buf *b, const char *nmea);
 /* 0xAA01 AuthenticationCertificate: parameter 0 is the certificate file. */
 void iap2_build_certificate(struct iap2_buf *b, const uint8_t *certificate, size_t len);
@@ -109,6 +117,8 @@ void iap2_build_carplay_start_session_wired(struct iap2_buf *b,
                                             const struct iap2_wired_config *config);
 /* 0xAE03 PowerSourceUpdate: parameter 0 the available current in mA,
  * parameter 1 whether the phone may charge from it. */
+void iap2_build_recents_start(struct iap2_buf *b, int max);
+void iap2_build_initiate_call(struct iap2_buf *b, const char *number);
 void iap2_build_power_source_update(struct iap2_buf *b, int available_current_ma, int charging);
 
 /* The five Start*Updates messages sent after authentication, in order. */

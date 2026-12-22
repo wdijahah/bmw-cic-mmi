@@ -9,6 +9,7 @@
  * key-frame requests) and the phone answers.
  */
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -682,8 +683,16 @@ static void handle_command(struct ap_session *s, const struct ap_rtsp_msg *req)
         if (!pl && req->body_len)
             cp_log_hex(CP_LOG_WARN, TAG, "command body", req->body, req->body_len, 256);
     }
-    if (!stream_id && server->cb.command)
-        server->cb.command(server->user, type, text ? text : "");
+    if (!stream_id && server->cb.command) {
+        /* The dump hides addresses (for the log). disableBluetooth's deviceID is the phone's Bluetooth address, which
+         * the callback needs (BMW's own Bluetooth lets go of that phone: plugin/bmw_bt.h): given to it, never logged. */
+        char *cb_text = NULL;
+        const char *id = strcasecmp(type, "disableBluetooth") == 0 ? ap_pl_get_str(params, "deviceID") : NULL;
+        if (id && (cb_text = malloc(strlen(id) + 16)) != NULL)
+            sprintf(cb_text, "{deviceID=\"%s\"}", id);
+        server->cb.command(server->user, type, cb_text ? cb_text : text ? text : "");
+        free(cb_text);
+    }
     free(text);
     ap_pl_free(pl);
 }

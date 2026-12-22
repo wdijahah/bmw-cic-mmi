@@ -382,6 +382,8 @@ int airplay_cluster_show(struct airplay_server *server, const char *url);
  * for an index that was not offered. */
 int airplay_view_area(struct airplay_server *server, int index);
 /* Remembered and sent as soon as the event channel is up. */
+/* changeModes Borrow (true) / Unborrow (false) of Main Audio. 0 sent, -1 no session. */
+int airplay_borrow_main_audio(struct airplay_server *server, bool borrow, const char *reason);
 int airplay_set_night_mode(struct airplay_server *server, bool night);
 /* Takes (take=true) or untakes (take=false) CarPlay's main screen via a
  * changeModes command without closing the session. Untake alone: the phone

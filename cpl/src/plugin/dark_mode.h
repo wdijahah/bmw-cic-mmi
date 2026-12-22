@@ -10,8 +10,8 @@
 #define CPL_DARK_MODE_H
 
 enum { DARK_NEVER = 0, DARK_WITH_LIGHTS = 1, DARK_AT_NIGHT = 2, DARK_ALWAYS = 3, DARK_MODES = 4 };
-/* CPL_DARK_TXT holds one of these words; no file, or something else in it: never, and CarPlay looks as it does without any
- * of this (the phone is not told of a look at all). */
+/* CPL_DARK_TXT holds one of these words; no file, or something else in it: with the lights on (upstream: never). Never:
+ * CarPlay looks as it does without any of this (the phone is not told of a look at all). */
 static inline const char* dark_word(int mode) {
     return mode == DARK_WITH_LIGHTS ? "lights\n" : mode == DARK_AT_NIGHT ? "night\n" : mode == DARK_ALWAYS ? "always\n" : "never\n";
 }
@@ -21,7 +21,7 @@ static inline int dark_mode_of(const char* text, int n) {
         while (w[i] != '\n' && i < n && text[i] == w[i]) ++i;
         if (w[i] == '\n' && (i == n || text[i] == '\n' || text[i] == '\r' || text[i] == ' ')) return m;
     }
-    return DARK_NEVER;
+    return DARK_WITH_LIGHTS;
 }
 
 static inline int dark_by_beam(int beam) { return beam == 0 ? 0 : beam == 1 || beam == 2 ? 1 : -1; }

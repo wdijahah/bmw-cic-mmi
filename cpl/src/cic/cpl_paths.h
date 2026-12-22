@@ -11,7 +11,7 @@
  * CPPlugin), sent to the phone as the accessory's firmware version, written to
  * the stick's VERSION by cpl/tools/build.py (the installer's first line). Set
  * it for every stick. */
-#define CPL_VERSION "2026.12.19"
+#define CPL_VERSION "2027.1.43"
 #define CPL_DIR                                                                \
   "/mnt/hbdebug/cpl" /* HDD: binaries + MFi identity (installer) */
 #define CPL_LOGS_ON CPL_DIR "/logs.on" /* exists = logging enabled */
@@ -84,7 +84,8 @@
  * new CPL_HMI_CORE since the marker, counts as a crash: the marker stays, and
  * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
-#define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: never */
+#define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: with the lights on */
+#define CPL_QUEUE_ON CPL_DIR "/queue.on" /* exists = the phone is asked for its playback queue (mfl_wheel=list) */
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */
@@ -175,6 +176,12 @@
  * target the DSP holds 168..336 ms, so a ~0.3 s stall of the SH4 (e.g. flash
  * reclaim) does not run it dry while keeping burst headroom. The Wi-Fi hold's
  * lead stays latencyMs - CPL_HOLD_OUT_MS so the hold covers Wi-Fi jitter. */
+#define CPL_DRA300_PUSH CPL_DIR "/dra300.push"
+#define CPL_DRA300_MS_TXT CPL_DIR "/dra300_ms.txt"
+/* Wired CarPlay: the current the CIC tells the iPhone it may draw (iAP2 PowerSourceUpdate), mA 0..2100; 0 = none, as
+ * before (the iPhone then stops charging). Default 500, as upstream pull request 46 found. */
+#define CPL_CHARGE_TXT CPL_DIR "/charge.txt"
+#define CPL_CHARGE_MA 500
 #define CPL_DRA300_MS 300
 #define CPL_DRA300_PACKS 16
 #define CPL_HOLD_OUT_MS                                                        \
@@ -234,11 +241,12 @@
 #define CPL_LIVE CPL_DIR "/cicaalive"
 #define CPL_DSPLOAD CPL_DIR "/dspload"
 #define CPL_DSP_IMG CPL_DIR "/dvd_dm642_cpl.bin"
-#define CPL_LIVE_STOP "/dev/shmem/cpl.live.stop"
 /* cicaalive's exit status when the DSP is stuck (a stream buffer never given back, or stream 0x20 still held by an
  * earlier session): only a DSP reboot frees it, so the next session reboots the DSP (dsp_patch_ensure). The same
- * value as cicaalive's aap_paths.h AAP_EXIT_DSP_STUCK: change them together. */
+ * value as cicaalive's aap_paths.h AAP_EXIT_DSP_STUCK: change them together. From wdijahah's 2026.12.19. */
 #define CPL_LIVE_EXIT_DSP_STUCK 3
+/* CarPlay's own ring and stop file (wdijahah's 2026.12.16): Android Auto's cicaalive keeps /cicaa_live and aap.stop. */
+#define CPL_LIVE_STOP "/dev/shmem/cpl.live.stop"
 #define CPL_LIVE_RING "/cpl_live"
 #define CPL_AA_LIVE_RING "/cicaa_live"
 #define CPL_LIVE_MAGIC                                                         \
@@ -287,6 +295,65 @@
  * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
  * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
 #define CPL_POPUPS_ON CPL_DIR "/popups.on"
+
+/* Cluster page: with lanes.on CarPlay is asked for lane guidance (0x5204). It changes what the CIC declares to the phone,
+ * so it is off until switched on: if CarPlay stops connecting, remove it. Read at Connect. */
+#define CPL_LANES_ON CPL_DIR "/lanes.on"
+/* exists = the phone's recent calls in the steering-wheel list: the phone button, then the wheel; a push calls. */
+#define CPL_CALLS_LIST_ON CPL_DIR "/calls-list.on"
+/* exists = the phone stays on BMW's own Bluetooth in CarPlay; else it is disconnected there (plugin/bmw_bt.h). */
+#define CPL_BMW_BT_KEEP CPL_DIR "/bmw-bt.keep"
+/* The wheel shows the songs as a list (else BMW's three rows); read at each Connect. */
+#define CPL_SONG_LIST_ON CPL_DIR "/song-list.on"
+/* Volume boost of CarPlay's music: 3, 6 or 9 (dB); missing or anything else = off. Read every 2 s in a session. */
+#define CPL_MEDIA_GAIN_TXT CPL_DIR "/media_gain_db.txt"
+/* EXPERIMENTAL: hand the CarPlay destination to BMW's navigation. For now only logs what the phone sends of the route. */
+#define CPL_BMW_NAV_ON CPL_DIR "/bmw-nav.on"
+/* The recent calls' missed mark: 0 "Missed: ", 1 "M: ", 2 none; read at each Connect. */
+#define CPL_CALLS_MARK_TXT CPL_DIR "/calls-mark.txt"
+/* The phone button while a call rings (Settings): 0 or none hold or double press declines, 1 answers only, 2 hold declines,
+ * 3 double press declines. */
+#define CPL_TEL_ANSWER_TXT CPL_DIR "/tel-answer.txt"
+
+/* Test switch: with cluster.on (and logs.on) the plugin logs whether the instrument cluster's display is reachable
+ * (plugin/cluster_watch.h). It only reads and logs: nothing is drawn or sent. */
+#define CPL_CLUSTER_ON CPL_DIR "/cluster.on"
+
+/* Test switch: with clusterdraw.on (and cluster.on, logs.on) one arrow is drawn in the instrument cluster for 20 s, once
+ * (the plugin deletes the file then), with the car standing (plugin/cluster_draw.h). This one SENDS to the cluster. Never in a normal stick. */
+#define CPL_CLUSTER_DRAW CPL_DIR "/clusterdraw.on"
+
+/* Test switch: with clusterrec.on (and cluster.on, logs.on) the plugin writes to its log what HmiMain sends to the instrument
+ * cluster and the head-up display (ring addresses 0x0102, 0x0103) and gets from them, and how much goes where else, while
+ * BMW's navigation guides. It only listens: nothing is sent or changed (plugin/cpl_hmi.cpp, "cluster recorder"). */
+#define CPL_CLUSTER_REC CPL_DIR "/clusterrec.on"
+#define CPL_CARDATA_ON CPL_DIR "/cardata.on" /* exists = the live data recorder runs quietly for the BMW Status page (this drive's peaks) */
+#define CPL_LOOKTEST_ON CPL_DIR "/looktest.on" /* exists = the recent calls list steps through the cluster list formats, "Look N" in its first row (to find BMW's phone look) */
+#define CPL_LIVE_DATA CPL_DIR "/livedata.on" /* exists = the live car data recorder (live_data.h): asks for values, logs a summary */
+
+/* Switch: with directions.on CarPlay's next turn is shown as a line of text in BMW's track-list window in the cluster
+ * (plugin/cluster_dirs.h); units.txt holds "km" or "mi" (no file: mi). arrowtest.on shows three rows of arrow characters
+ * there, to learn which ones the cluster's font has. Nothing is sent on the ring. */
+#define CPL_DIRECTIONS_ON CPL_DIR "/directions.on"
+#define CPL_ARROWTEST_ON CPL_DIR "/arrowtest.on"
+#define CPL_UNITS_TXT CPL_DIR "/units.txt"
+
+/* Switch: with popups.on (CPLSET on the stick) the HMI menu layer (cid 256) stays, while CarPlay is shown, in the
+ * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
+ * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
+#define CPL_POPUPS_ON CPL_DIR "/popups.on"
+
+/* Test switch: with keeppic.on, another audio source picked in the CIC (RADIO, ...) while CarPlay plays no longer ends
+ * CarPlay's display: the player goes on with its picture hidden while the CIC shows its own screens and shown again on
+ * the CarPlay page, over the other source's sound; the phone's media is paused. MEDIA on the CarPlay page asks for
+ * 0x80 again (CarPlay's sound back) and resumes the media. Read at each display start; the Settings page's
+ * "Radio with CarPlay" row writes or removes it (and it takes effect at once). */
+#define CPL_KEEPPIC_ON CPL_DIR "/keeppic.on"
+/* Test switch (2027.1.23): with callpop.on the wheel list is brought up without a turn of the wheel when the phone button
+ * is pressed or a call rings: on the cluster's own thread, BMW's window that a turn opens is shown again (its number learned
+ * from a turn, kept in popwin.txt), or a turn of one step and back is played to BMW's listeners (plugin/cpl_hmi.cpp "pop"). */
+#define CPL_CALLPOP_ON CPL_DIR "/callpop.on"
+#define CPL_POPWIN_TXT CPL_DIR "/popwin.txt"
 
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
  * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
@@ -341,12 +408,13 @@
  * LHD, 1 RHD; missing or anything else = 0. Set from the stick
  * (CPLSET/drive.txt), read by libcicplay at each Connect. */
 #define CPL_DRIVE_TXT CPL_DIR "/drive.txt"
-/* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; the phone is paused
- * meanwhile and plays again if the car comes back on. No file: 5. Set by the install menu's Config (Disconnect delay)
- * and from the stick (CPLSET/offdelay.txt), read at each Connect. */
+/* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; with Auto-open on,
+ * CarPlay connects again when the car comes back on. No file: 5. From the stick (CPLSET/offdelay.txt), read at each
+ * Connect. clamp.off: CarPlay stays connected when the car is switched off (as before 2027.1.36). */
 #define CPL_OFF_DELAY_TXT CPL_DIR "/offdelay.txt"
 #define CPL_OFF_DELAY_DEFAULT_S 5
 #define CPL_OFF_DELAY_MAX_S 30
+#define CPL_CLAMP_OFF CPL_DIR "/clamp.off"
 /* Configurable button-hook mappings (key=action per line, cpl_buttons.h). Set
  * from the stick (CPLSET/buttons.txt), read by cpl_hmi at each Connect. */
 #define CPL_BUTTONS_TXT CPL_DIR "/buttons.txt"
@@ -354,6 +422,7 @@
 #define CICPLAY_IN_BYEBYE 7 /* Disconnect button: end the CarPlay session */
 #define CICPLAY_IN_LOCATION                                                    \
   9 /* a = latitude, b = longitude, CIC units (2^32 = 360 deg) */
+#define CICPLAY_IN_QUEUE 11 /* a = the index in the phone's playback queue to play (cicplay_queue), b = 0 */
 #define CICPLAY_IN_REQUEST_UI 10 /* a = CPL_UI_* target, b = 0 */
 
 #define CPL_UI_MAPS 0 /* requestUI url="maps:" (CarPlay Maps / navigation) */
@@ -399,4 +468,87 @@ struct cpl_location {
   unsigned char minute;
   unsigned char second;
 };
+/* BMW Status page (net/cp_carstatus.c, from SwissTemp/bmw-cic-mmi): the car's values from the plugin through
+ * cicplay_car() (optional export). v < 0: not known. */
+#define CPL_TANK_TXT CPL_DIR "/tank.txt" /* the tank's size in litres; none or 0: learned */
+#define CPL_TANK_SEEN_TXT CPL_DIR "/tank_seen.txt" /* what it has learned: the fullest the tank has been */
+enum cp_car_value {
+  CP_CAR_RANGE,         /* km */
+  CP_CAR_MILEAGE,       /* km */
+  CP_CAR_FUEL,          /* litres (not read on this car's HmiMain) */
+  CP_CAR_TRUNK,         /* enum cp_car_lid (not read on this car's HmiMain) */
+  CP_CAR_TOP,           /* enum cp_car_lid (not read on this car's HmiMain) */
+  CP_CAR_HAS_TOP,       /* 1 coded as a convertible, 0 not */
+  CP_CAR_TOP_SPEED,     /* this drive, km/h (cardata.on: the car's 0x621) */
+  CP_CAR_G_BRAKE,       /* this drive's hardest braking, 1/100 g (0x622) */
+  CP_CAR_G_ACCEL,       /* this drive's hardest acceleration, 1/100 g (0x622) */
+  CP_CAR_G_CORNER,      /* this drive's hardest cornering, 1/100 g (0x623) */
+  CP_CAR_LANG,          /* the page's language, 0 English */
+  CP_CAR_UNIT_FUEL,     /* as set in the car: 2 UK gallons, 3 US gallons, else litres */
+  CP_CAR_UNIT_DISTANCE, /* 2 miles, else km */
+  CP_CAR_VALUES
+};
+enum cp_car_lid { CP_CAR_CLOSED, CP_CAR_OPEN };
+
+/* The phone's playback queue, cicplay_queue(): the track that plays is entry index of 0..count - 1. */
+struct cpl_queue {
+    int index, count;
+};
+
+#define CPL_ARROWS_ON CPL_DIR "/arrows.on" /* exists = the phone's turn arrows in the instrument cluster */
+/* exists = the owner switched the cluster arrows off (CarPlay page button or a long push of the steering-wheel scroll wheel);
+ * kept across sessions. */
+#define CPL_ARROWS_HIDDEN CPL_DIR "/arrows.hidden"
+/* When the arrow comes up: "<city miles> <highway miles> <mph>", default "0.5 2 45": above that speed the highway distance. */
+#define CPL_ARROWS_NEAR_TXT CPL_DIR "/arrows-near.txt"
+#define CPL_ARROWS_STREET_ON CPL_DIR "/arrows-street.on" /* the street to turn into, under the cluster arrow (frame 1, BMW's ComingStreet) */
+#define CPL_ARROWS_BAR_OFF CPL_DIR "/arrows-bar.off"     /* exists = no countdown bar beside the arrow (frame 1, BMW's Bargraph) */
+#define CPL_ARROWS_TEST_ON CPL_DIR "/arrows-test.on" /* a parked demo: every picture for 5 s, once per CIC start (arrowtest.on is our older test) */
+
+/* The phone's route guidance (iAP2 0x5201 / 0x5202), cicplay_guidance(). type: the maneuver's kind as the phone numbers
+ * it; angle: the way out, clockwise from straight on; unit: 0 km, 1 mi, 2 m, 3 yd, 4 ft. */
+/* One lane of the road at the next maneuver (iAP2 0x5204), left to right, cicplay_lanes(). angle: the lane's way, degrees
+ * clockwise from straight on; highlight: the way to take in it, if has_highlight. */
+struct cpl_lane { int recommended, angle, has_highlight, highlight; };
+enum { CPL_LANES_MAX = 8 };
+
+struct cpl_guidance {
+    int active, type, has_angle, angle, left_hand, unit;
+    char distance[12];
+};
+
+/* ---- ours (kept by the 2026.12.19 merge) ---- */
+#define CPL_DUMP_ON                                                            \
+  CPL_DIR "/dump.on" /* exists (with logs.on) = dump H.264 stream to           \
+                        carplay.h264 */
+#define CPL_PROCS_ON                                                           \
+  CPL_DIR "/procs.on" /* exists (with logs.on) = cicaalive logs per-process    \
+                         /proc CPU */
+#define CPL_AEC_OFF CPL_DIR "/aec.off"
+#define CPL_AEC_FILT_TXT CPL_DIR "/aecfilt.txt"
+#define CPL_AEC_REC_ON CPL_DIR "/aecrec.on"
+#define CPL_AEC_REC_ALL CPL_DIR "/aecrec.all"
+#define CPL_VLEAD_TXT CPL_DIR "/vlead_ms.txt"
+#define CPL_DBGLVL_TXT CPL_DIR "/dbglvl.txt"
+#define CPL_VFLOW_TXT CPL_DIR "/vflow_kb.txt"
+#define CPL_VPICS_TXT CPL_DIR "/vpics.txt"
+#define CPL_RTPRIO_TXT CPL_DIR "/rtprio.txt"
+#define CPL_DSPFLAGS_TXT CPL_DIR "/dspflags.txt"
+#define CPL_EARLY_ON CPL_DIR "/early.on"
+#define CPL_CLKBLK_OFF CPL_DIR "/clkblk.off"
+#define CPL_DRA300_PACKS_TXT CPL_DIR "/dra300_packs.txt"
+#define CPL_PHYSMM_TXT CPL_DIR "/physmm.txt"
+#define CPL_MEDIA_LATENCY_TXT CPL_DIR "/media_latency_us.txt"
+#define CPL_DELACK_ON CPL_DIR "/delack.on"
+#define CPL_ACKALL_ON CPL_DIR "/ackall.on"
+#define CPL_ACKEVERY_TXT                                                       \
+  CPL_DIR "/ackevery.txt" /* 0 = 1 ACK per bulk IN transfer, N = also every    \
+                             Nth segment */
+#define CPL_TXSYNC_ON CPL_DIR "/txsync.on"
+#define CPL_TXBATCH_ON CPL_DIR "/txbatch.on"
+#define CPL_MIRROR_ON CPL_DIR "/mirror.on"
+#define CPL_L1_ORDER_TXT                                                       \
+  CPL_DIR "/l1order.txt" /* "0".."7": byte order (bits 0-1) and Cb/Cr swap     \
+                            (bit 2), fmt bits 8-10 */
+
 #endif

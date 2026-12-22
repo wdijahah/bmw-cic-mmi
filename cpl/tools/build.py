@@ -24,7 +24,7 @@ Requirements:
 Usage:  python3 cpl/tools/build.py [--out DIR] [--no-blob]    (DIR defaults to cpl/out)
 Result: DIR/usb/                    copy its contents to the root of a FAT32 USB stick:
           copie_scr.sh              encoded CarPlay installer (cpl/installer/copie_scr.plain.sh)
-          CPL/                      CPPlugin.so, libcicplay.so, auxsrc, cicaalive, dspload,
+          CPL/                      CPPlugin.so, libcicplay.so, auxsrc, cicaalive, dspload, cplsplash,
                                     CPPlugin.xml, CPPlugin.manifest, install.sh, fw/, h264blob*.bin
           CPLSET/                   settings from cpl/stick/CPLSET/
           ICONS/                    OEM exit icons from ICONS_DIR
@@ -474,6 +474,26 @@ def build_dspload(t, b):
     return out
 
 
+def build_cplsplash(t, b):
+    """Installer progress screen (AAPlugin's aapsplash); links against the car's libgf and layer manager (stubs here)."""
+    stubs = b / 'stubs'
+    stubs.mkdir(exist_ok=True)
+    gf = stub_lib(t, stubs, 'libgf.so.1', {
+        'gf_dev_attach', 'gf_display_attach', 'gf_surface_attach_by_sid', 'gf_surface_get_info',
+        'gf_surface_free', 'gf_context_create', 'gf_context_set_surface', 'gf_context_set_fgcolor',
+        'gf_draw_begin', 'gf_draw_end', 'gf_draw_rect', 'gf_draw_flush'})
+    lmgr = stub_lib(t, stubs, 'libproject_qnxapp_collect_srvlayermanager_client.so', {
+        'lmgrComponentConnect', 'lmgrComponentDisconnect', 'lmgrRegisterDisplayable',
+        'lmgrUnregisterDisplayable', 'lmgrGetVfb', 'lmgrUpdateVfb', 'lmgrShowDisplayables'})
+    o = b / 'cplsplash.o'
+    t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', '-std=gnu99', '-D_QNX_SOURCE', '-Os', '-Wall',
+                              '-c', rel(DSP_SRC / 'cplsplash/cplsplash.c'), '-o', o])
+    out = b / 'cplsplash'
+    t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', o, lmgr, gf, '-o', out])
+    t.run('ntosh-strip', [out])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=str(ROOT / 'out'))
@@ -497,6 +517,7 @@ def main():
         'auxsrc': build_auxsrc(t, b),
         'cicaalive': build_cicaalive(t, b),
         'dspload': build_dspload(t, b),
+        'cplsplash': build_cplsplash(t, b),
     }
 
     usb = out / 'usb'

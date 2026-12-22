@@ -494,6 +494,8 @@ int airplay_set_night_mode(struct airplay_server *server, bool night)
 /* changeModes values (Apple's AirPlayCommon.h, CarPlay spec tables 23-53..23-55). */
 #define TRANSFER_TAKE 1
 #define TRANSFER_UNTAKE 2
+#define TRANSFER_BORROW 3
+#define TRANSFER_UNBORROW 4
 #define PRIORITY_USER_INITIATED 500
 #define CONSTRAINT_ANYTIME 100
 #define CONSTRAINT_USER_INITIATED 500
@@ -538,6 +540,34 @@ static int change_screen(struct airplay_server *server, bool take, int constrain
 int airplay_take_screen(struct airplay_server *server, bool take, const char *reason)
 {
     return change_screen(server, take, CONSTRAINT_USER_INITIATED, reason);
+}
+
+/* changeModes Borrow / Unborrow of Main Audio: a short borrow, as for a chime. After the unborrow the phone goes on
+ * with what it played, on CarPlay. */
+int airplay_borrow_main_audio(struct airplay_server *server, bool borrow, const char *reason)
+{
+    struct ap_pl *command = ap_pl_dict(), *params = ap_pl_dict();
+    struct ap_pl *resources = ap_pl_array(), *res = ap_pl_dict();
+    ap_pl_set(res, "resourceID", ap_pl_uint(2)); /* Main Audio */
+    ap_pl_set(res, "transferType", ap_pl_uint(borrow ? TRANSFER_BORROW : TRANSFER_UNBORROW));
+    if (borrow)
+        ap_pl_set(res, "transferPriority", ap_pl_uint(PRIORITY_USER_INITIATED));
+    ap_pl_append(resources, res);
+    ap_pl_set(params, "resources", resources);
+    if (reason && *reason)
+        ap_pl_set(params, "reasonStr", ap_pl_str(reason));
+    ap_pl_set(command, "type", ap_pl_str("changeModes"));
+    ap_pl_set(command, "params", params);
+    pthread_mutex_lock(&server->lock);
+    struct ap_session *s = current_session(server);
+    int rc = -1;
+    if (s)
+        rc = ap_session_command(s, command) == 0 ? 0 : -1;
+    else
+        ap_pl_free(command);
+    pthread_mutex_unlock(&server->lock);
+    LOGI(TAG, "changeModes Main Audio %s (%s): rc=%d", borrow ? "Borrow" : "Unborrow", reason ? reason : "-", rc);
+    return rc;
 }
 
 /* ---- giving Main Screen back after screen mirroring ---- */

@@ -1,7 +1,6 @@
 /* auxsrc: which input CarPlay's 0x80 (AUX IN of the head unit) plays. Run by
- * CPPlugin (dec2, once per session, started at Connect, or with an automatic
- * start just ahead of it, without waiting: the plugin waits for it only before
- * the display start, which requests 0x80).
+ * CPPlugin (dec2, once per session, started at Connect without waiting: the
+ * plugin waits for it only before the display start, which requests 0x80).
  *   auxsrc dec2   AuxIn's name AUX1 -> DEC2 (the DRA300's decoder 3, input
  *                 0x1a) in the CIC's Second process (CicHigh*Second). Again:
  *                 checks only. A CD1 left by an older auxsrc (state file) is
@@ -10,19 +9,12 @@
  *                 CPL_AUXSRC_STATE); by hand only.
  *   auxsrc probe  looks only, writes nothing; exit 0 AUX1, 10 CD1 (older
  *                 auxsrc), 11 DEC2, 12 mixed, and one line on stdout.
- *   auxsrc nosvs  points Second's isSpeechActivatedBySwt() at the file named
- *                 on nosvs.on's first line (an existing one, written by the
- *                 installer), or at ax_nosvs_fake when it names none.
  * The search looks only at the AX_WIN bytes after Second's image
  * (auxsrc_core.h); nothing else, even when it finds nothing. Runs at priority
- * AUXSRC_PRIO round robin, libcicplay's own: while the CIC starts, the SH4 is
- * fully busy with threads at 10 and 11, and one run at 9 took 21 s around a
- * search of 0.3 s. Its whole work is about 0.3 s of CPU, once per CIC start.
- * Memory only: a restart of the CIC
+ * AUXSRC_PRIO round robin, HmiMain's executor's own (9r), so it never holds the
+ * executor off for longer than a time slice. Memory only: a restart of the CIC
  * undoes it. The process is not stopped. Exit code: AX_* (auxsrc_core.h). Log:
- * CPL_LOGDIR/auxsrc.log while logs.on exists; written to the disk before the
- * first change and at the end, not line by line (the disk is as busy as the SH4
- * then). */
+ * CPL_LOGDIR/auxsrc.log while logs.on exists. */
 #include "auxsrc_core.h"
 #include "cpl_paths.h"
 #include <devctl.h>
@@ -38,20 +30,18 @@
 #include <sys/procfs.h>
 #include <time.h>
 #include <unistd.h>
+#define CPL_LOG_TURN_FD
+#include "log_turn.h"
 
 #define MAX_MAPS 2048
-#define AUXSRC_PRIO 11
+#define AUXSRC_PRIO 9
 static FILE *g_log;
-static char g_log_buf[8192];
-static unsigned long now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (unsigned long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
 static void say(void *c, const char *w, u32 a, u32 b) {
   (void)c;
-  if (g_log)
+  if (g_log) {
     fprintf(g_log, "%s 0x%08x 0x%x\n", w, a, b);
+    fflush(g_log);
+  }
 }
 static void pause_ms(void *c, int ms) {
   struct timespec t;
@@ -78,6 +68,11 @@ static int wr(void *c, u32 a, const void *b, u32 n) {
   return r;
 }
 
+static unsigned long now_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (unsigned long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 /* The one process whose executable matches ax_is_second_name(); 0 none, -1
  * more than one. *base: where its executable is mapped. */
 static int second_pid(u32 *base) {
@@ -111,8 +106,10 @@ static int second_pid(u32 *base) {
         ++seen;
         pid = p;
         *base = (u32)u.i.vaddr;
-        if (g_log)
+        if (g_log) {
           fprintf(g_log, "matched process: %s pid=%d\n", name, p);
+          fflush(g_log);
+        }
       }
     }
     close(fd);
@@ -193,7 +190,7 @@ static int state_read(int pid, u32 *found) {
     found[i] = (u32)v[2 + i];
   return v[1];
 }
-static int state_put(int pid, const u32 *found, int n) {
+static int state_write(int pid, const u32 *found, int n) {
   int v[2 + AX_MAX], fd, i, ok;
   memset(v, 0, sizeof v);
   v[0] = pid;
@@ -206,13 +203,6 @@ static int state_put(int pid, const u32 *found, int n) {
   ok = write(fd, v, sizeof v) == sizeof v;
   close(fd);
   return ok;
-}
-static int state_write(int pid, const u32 *found, int n) {
-  /* right before AuxIn's name is changed: what was found is on the disk */
-  if (g_log)
-    fflush(g_log);
-  say(0, "log written to the disk", 0, 0);
-  return state_put(pid, found, n);
 }
 static int state_save(void *ctx, const u32 *found, int n) {
   int pid = *(int *)ctx;
@@ -232,22 +222,6 @@ static void probe_report(int rc, int n_scan) {
   printf("auxsrc probe: AuxIn input %s, AUX1 bodies found %d, code %d\n", what,
          n_scan, rc);
   say(0, "probe: code, AUX1 bodies found", (u32)rc, (u32)n_scan);
-}
-/* nosvs.on's first line into t (n bytes): the existing file the installer
- * found for isSpeechActivatedBySwt() to see; empty when the file has none */
-static const char *nosvs_target(char *t, int n) {
-  FILE *f = fopen(CPL_NOSVS_ON, "r");
-  t[0] = 0;
-  if (f) {
-    if (!fgets(t, n, f))
-      t[0] = 0;
-    fclose(f);
-  }
-  t[strcspn(t, "\r\n")] = 0;
-  if (g_log)
-    fprintf(g_log, "nosvs: nosvs.on names \"%s\"%s\n", t,
-            t[0] ? "" : " (none: " AX_NOSVS_DEFAULT_NAME ")");
-  return t;
 }
 /* what: dec2 (the name to set), aux1 (back), probe, nosvs */
 static int run(const char *what) {
@@ -275,8 +249,7 @@ static int run(const char *what) {
   io.pause = pause_ms;
   io.say = say;
   if (nosvs) {
-    char target[128];
-    rc = ax_nosvs(&io, base, nosvs_target(target, (int)sizeof target));
+    rc = ax_nosvs(&io, base);
     close(fd);
     return rc;
   }
@@ -332,8 +305,9 @@ int main(int argc, char **argv) {
   if (access(CPL_LOGS_ON, 0) == 0)
     g_log = fopen(CPL_LOGDIR "/auxsrc.log", "a");
   if (g_log) {
-    setvbuf(g_log, g_log_buf, _IOFBF, sizeof g_log_buf);
+    cpl_log_turn(fileno(g_log), CPL_LOGDIR "/auxsrc.log");
     fprintf(g_log, "=== auxsrc %s\n", argc > 1 ? argv[1] : "?");
+    fflush(g_log);
   }
   memset(&sp, 0, sizeof sp);
   sp.sched_priority = AUXSRC_PRIO;

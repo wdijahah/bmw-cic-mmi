@@ -346,19 +346,11 @@ static int still_dead(void)
     return has;
 }
 
-/* Ends io-usb, starts it again and connects to the new one. Nothing may be attached. The connections are closed
- * only once it is gone: usbd_disconnect() waits for an io-usb that is stuck, but not for one that is dead.
- * 0 or -1. */
-static int restart_io_usb(void)
+/* io-usb is gone (stopped by us): forget its connections and devices and start a new one. Nothing may be attached.
+ * renew: connect to the new one too. 0 or -1. */
+static int start_io_usb_after_stop(int renew)
 {
     int rc;
-    LOGW(TAG, "%s: restarting io-usb", g_down ? "io-usb was ended" : "USB hangs");
-    cp_ehci_log("before the restart");
-    rc = cp_iousb_stop();
-    if (rc != -1)
-        g_down = 1;
-    if (rc != 0)
-        return -1;
     if (g_restart_hook)
         g_restart_hook(0);
     pthread_mutex_lock(&g_conn_lock);
@@ -374,12 +366,35 @@ static int restart_io_usb(void)
     rc = cp_iousb_start();
     if (rc == 0) {
         g_down = 0;
-        rc = conn_renew();
+        if (renew)
+            rc = conn_renew();
     }
     if (rc == 0 && g_restart_hook)
         g_restart_hook(1);
     cp_ehci_log(rc == 0 ? "after the restart" : "after the failed restart");
     return rc;
+}
+
+/* Ends io-usb, starts it again and connects to the new one. Nothing may be attached. The connections are closed
+ * only once it is gone: usbd_disconnect() waits for an io-usb that is stuck, but not for one that is dead.
+ * 0 or -1. */
+static int restart_io_usb(void)
+{
+    int rc;
+    LOGW(TAG, "%s: restarting io-usb", g_down ? "io-usb was ended" : "USB hangs");
+    cp_ehci_log("before the restart");
+    rc = cp_iousb_stop();
+    if (rc != -1)
+        g_down = 1;
+    if (rc != 0) {
+        int t, r = -1;
+        /* A killed io-usb can take a moment longer to go: wait for it here before giving up (issue #25). */
+        for (t = 0; t < 50 && (r = cp_iousb_reap()) < 0; t++)
+            sleep_ms(100);
+        if (r != 1)
+            return -1;
+    }
+    return start_io_usb_after_stop(1);
 }
 
 /* Switches the phone's port off and on: io-usb takes it as an unplug and a replug. 0 = the phone is back on its
@@ -1815,6 +1830,10 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
     /* Right after boot io-usb may not be up yet (ENOENT): keep trying until
      * the deadline. */
     while (conn_get() != 0) {
+        /* An earlier restart gave up before the killed io-usb went away: once it has, start the new one here, or
+         * nobody does until the CIC reboots (issue #25). */
+        if (cp_iousb_reap() == 1 && start_io_usb_after_stop(0) == 0)
+            continue;
         if (now_ms() >= deadline_ms || (cancelled && cancelled()))
             return NULL;
         if (g_down && step < 2) {        /* we ended it, and nobody else starts it */

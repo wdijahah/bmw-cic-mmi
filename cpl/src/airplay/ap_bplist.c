@@ -10,6 +10,7 @@
 #define MAX_NODES 65536   /* total objects a decode may materialise, independent of depth: a shared/looping
                            * reference graph expands into a tree far larger than num_objects, so MAX_DEPTH
                            * alone does not bound the work. 65536 is orders of magnitude over any real plist. */
+#define DUMP_DATA_BYTES 48
 /* The bytes a decode may copy out of strings and data: 16 x the input + 1 MiB. Shared references copy one string again
  * and again, so the node budget alone does not bound the memory. */
 #define BYTES_PER_INPUT 16
@@ -182,9 +183,11 @@ bool ap_pl_get_uint(const struct ap_pl *dict, const char *key, uint64_t *out)
         *out = v->u;
         return true;
     }
-    /* Java's Number.longValue() also accepts reals. */
+    /* Java's Number.longValue() also accepts reals, and saturates them (NaN gives 0). */
     if (v->type == AP_PL_REAL) {
-        *out = (uint64_t)(int64_t)v->real;
+        double r = v->real;
+        *out = (uint64_t)(r != r ? 0 : r >= 9223372036854775808.0 ? INT64_MAX
+                          : r <= -9223372036854775808.0 ? INT64_MIN : (int64_t)r);
         return true;
     }
     return false;

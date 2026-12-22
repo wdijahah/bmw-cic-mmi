@@ -128,6 +128,8 @@ struct iap2_wireless_config {
    * link, so the phone can ask for the vehicle's position. DiPlay never
    * declares it on the Bluetooth link. */
   int location;
+  /* Non-zero declares lane guidance (0x5204), on the same links as location. */
+  int lanes;
 
   /* Budget for the whole Bluetooth exchange, measured from
    * iap2_wireless_start. When it runs out, keep_alive decides whether the
@@ -166,6 +168,8 @@ struct iap2_wired_config {
 
   /* Non-zero declares the location component, as on the tunnel link. */
   int location;
+  /* Non-zero declares lane guidance (0x5204), on the same links as location. */
+  int lanes;
 };
 
 /* All optional. Called on iap2 threads, possibly before iap2_wireless_start
@@ -243,6 +247,12 @@ int iap2_attach_tunnel(struct iap2_client *client, struct cp_stream *tunnel);
  * 0, or -1 if the phone has not asked for location or the link is down. Any
  * thread except an iap2 callback. */
 int iap2_send_location(struct iap2_client *client, const char *nmea);
+/* Any thread: plays that entry of the phone's queue (iap2_queue_jump 2). Returns 0, or -1 if it was not sent. */
+int iap2_send_queue_index(struct iap2_client *client, int index);
+/* Any thread: calls that number through the phone (iap2_recents 2). Returns 0, or -1 if it was not sent. */
+int iap2_initiate_call(struct iap2_client *client, const char *number);
+/* The same: asks for what plays and its queue once more (restart: stops it first). */
+int iap2_ask_queue(struct iap2_client *client, int restart);
 
 /* Drops the Bluetooth link once the tunnel has taken over. Does not wait;
  * on_closed(IAP2_LINK_BLUETOOTH, IAP2_CLOSE_STOPPED) follows. */
