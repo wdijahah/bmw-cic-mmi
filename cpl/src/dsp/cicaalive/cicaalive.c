@@ -307,6 +307,10 @@ static struct {
     volatile int buf_back, started, stopped, errors, fatal;
     uint32_t mra;
 } d = { 0, 0, 0, 0, {-1, 0, 0}, 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+/* The DSP session ended stuck: a stream buffer not given back, or stream 0x20 not to be had. dev-dspipc keeps the
+ * channel and its memory after that (its drain and free fail), so no later session of this boot opens it again until
+ * the DSP reboots: cicaalive then exits AAP_EXIT_DSP_STUCK, and the plugin reboots the DSP before the next session. */
+static int g_dsp_stuck;
 
 /* DSP callbacks run on libdspipc's own threads (small stack, unknown size
  * semantics; writer_dm642 clamps size to 0xfe). Callback = copy <=256 bytes to a
@@ -1063,7 +1067,7 @@ static int dsp_open(void)
     { int t; for (t = 0; t < 20; t++) {   /* retry while a previous session still releases stream 0x20 */
         rc = dspipc_openstreamchannel_prio(d.h, 0x20, on_strm, on_buf, &d, &d.strm, g_rtprio ? g_rtprio : 10); lg("open stream 0x20 rc=%d try=%d", rc, t);
         if (!rc) break; d.strm = 0; usleep(250000); } }
-    if (rc) return -1;
+    if (rc) { g_dsp_stuck = 1; lg("dsp.stuck.stream_held: stream 0x20 still held after 20 tries (rc %d): only a DSP reboot frees it", rc); return -1; }
     send_cmd("SetDbgLvl", 0x82, lvl, 4);
     send_cmd("GetBinInfo", 0x80, 0, 0);
     return 0;
@@ -1142,7 +1146,7 @@ static int pkt_flush(void)
                g_cmd_n - cn, (unsigned)((t2 - g_cmd_at) / 1000u), g_cb.drive ? (int)((t2 - g_cb.snap_us) / 1000u) : -1, g_cb.drive ? (unsigned)g_cb.snap[CB_W_AES] : 0u);
         if (pk.dlen > DATA_MAX / 2u) { uint32_t dt = (uint32_t)(t2 - t0); if (dt > 40000u) dt = 40000u; g_pkt_us += ((int64_t)dt - (int64_t)g_pkt_us) / 8; }
     }
-    if (!ok) { lg("buffer return TIMEOUT mra=%u", (unsigned)d.mra); return -1; }
+    if (!ok) { g_dsp_stuck = 1; lg("buffer return TIMEOUT mra=%u", (unsigned)d.mra); lg("dsp.stuck.buffer_kept: the DSP kept stream buffer %u for 10 s: only a DSP reboot frees the stream", (unsigned)d.mra); return -1; }
     if (d.mra <= 3 || d.mra % 300 == 0) lg("PKT mra=%u entries=%u data=%u", (unsigned)d.mra, (unsigned)pk.n, (unsigned)pk.dlen);
     pkt_reset();
     return 0;
@@ -1387,6 +1391,7 @@ int main(int argc, char **argv)
         if (k == OPT_RETIRED) lg("opt.retired: OPTION RETIRED: \"%s\" is no longer an option (%s): ignored, nothing changes", argv[i], why);
         else if (k == OPT_REFUSED) lg("OPTION REFUSED: \"%s\" (unknown or out of range), its default is used", argv[i]); } }
     rc = live(0);
+    if (rc && g_dsp_stuck) { lg("the DSP is stuck: exit %d, the plugin reboots the DSP before the next session", AAP_EXIT_DSP_STUCK); rc = AAP_EXIT_DSP_STUCK; }
     g_quit = 1; usleep(120000); mq_drain();
     lg("cicaalive exit rc=%d", rc);
     g_lq_quit = 1; pthread_mutex_lock(&g_lq.mu); g_lq.run = 0; pthread_mutex_unlock(&g_lq.mu); lg_drain();

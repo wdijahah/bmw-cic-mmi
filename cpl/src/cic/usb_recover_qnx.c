@@ -318,11 +318,27 @@ int cp_ehci_connected(void)
     int pci, found = 0;
     if (!(r = ehci_open(&pci, &op)))
         return -1;
-    for (i = 0; i < ehci_ports(r); i++)
-        if (r[op + PORTSC + i] & PORT_CONNECTED)
+    for (i = 0; i < ehci_ports(r); i++) {
+        uint32_t v = r[op + PORTSC + i];
+        if ((v & PORT_CONNECTED) && !(v & PORT_OWNER))
             found = 1;
+    }
     ehci_close(r, pci);
     return found;
+}
+
+int cp_ehci_port_owned(void)
+{
+    volatile uint32_t *r;
+    unsigned op = 0, i;
+    int pci, owned = 0;
+    if (!(r = ehci_open(&pci, &op)))
+        return -1;
+    for (i = 0; i < ehci_ports(r); i++)
+        if (r[op + PORTSC + i] & PORT_OWNER)
+            owned = 1;
+    ehci_close(r, pci);
+    return owned;
 }
 
 int cp_ehci_port_cycle(void)
@@ -481,12 +497,15 @@ int cp_iousb_stop(void)
 int cp_iousb_start(void)
 {
     /* starter.cfg's process 36. */
-    static char *const argv[] = {IO_USB,    "-dohci", "pindex=0,dis_sf,pindex=1,dis_sf",
-                                 "-dehci",  "pindex=0", NULL};
+    static char *const kPaths[] = {IO_USB, "/proc/boot/io-usb", "/usr/sbin/io-usb"};
     static char *const envp[] = {"PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin",
                                  "LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib:/lib/dll", NULL};
+    char *argv[] = {IO_USB, "-dohci", "pindex=0,dis_sf,pindex=1,dis_sf",
+                    "-dehci", "pindex=0", NULL};
     struct inheritance in;
-    int fds[3], null, pid, t;
+    const char *used = IO_USB;
+    int fds[3], null, pid = -1, t;
+    size_t i;
     for (t = 0; access(CPL_IO_USB, F_OK) == 0; t++) {     /* the old one's name: a second io-usb refuses to start */
         if (t == 20) {
             LOGE(TAG, CPL_IO_USB " is still there: io-usb not started");
@@ -505,16 +524,26 @@ int cp_iousb_start(void)
     in.param.sched_priority = 10;
     sigemptyset(&in.sigmask);
     sigfillset(&in.sigdefault);
-    pid = spawn(IO_USB, 3, fds, &in, argv, envp);
-    if (pid == -1) {
-        LOGE(TAG, "spawn " IO_USB ": errno %d", errno);
-        close(null);
-        return -1;
+    for (i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); i++) {
+        argv[0] = kPaths[i];
+        pid = spawn(kPaths[i], 3, fds, &in, argv, envp);
+        if (pid != -1) {
+            used = kPaths[i];
+            break;
+        }
+        {
+            int err = errno;
+            LOGE(TAG, "spawn %s: errno %d", kPaths[i], err);
+            if (i == 0 && err != ENOENT)
+                break;
+        }
     }
     close(null);
+    if (pid == -1)
+        return -1;
     for (t = 0; t < 80; t++) {
         if (access(CPL_IO_USB, F_OK) == 0) {
-            LOGI(TAG, "io-usb started (pid %d), up after %d ms", pid, t * 100);
+            LOGI(TAG, "io-usb started (%s, pid %d), up after %d ms", used, pid, t * 100);
             return 0;
         }
         sleep_ms(100);
@@ -535,6 +564,11 @@ void cp_ehci_log_queues(void)
 }
 
 int cp_ehci_connected(void)
+{
+    return -1;
+}
+
+int cp_ehci_port_owned(void)
 {
     return -1;
 }

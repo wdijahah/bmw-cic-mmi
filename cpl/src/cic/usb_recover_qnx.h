@@ -9,8 +9,11 @@ void cp_ehci_log(const char *when);
 /* With logs on: the controller's list of bulk and control queues, twice, 20 ms apart. Only reads. */
 void cp_ehci_log_queues(void);
 
-/* Something on an EHCI port: 1, nothing: 0, not known: -1. */
+/* Something on an EHCI-owned port: 1, nothing: 0, not known: -1. */
 int cp_ehci_connected(void);
+
+/* Any EHCI port handed to a companion OHCI controller (PORT_OWNER): 1, none: 0, not known: -1. */
+int cp_ehci_port_owned(void);
 
 /* Takes the power from the EHCI ports with something on them for 1 s: io-usb should report the phone removed and
  * then inserted. 0 = switched off and on, -1 = not possible. */

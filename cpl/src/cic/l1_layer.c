@@ -145,6 +145,8 @@ static struct {
     unsigned again_hold;
     unsigned long agains, answers, answer_fails;   /* shown again from AUTO_BACK; HmiMain's lists answered with ours */
     int menu_off;                        /* HmiMain's menu surface has alpha 0 for the plugin's list (l1_take .. l1_handback) */
+    int keep_cid;                        /* l1_keep_list: the plugin's menu layer over L1, HmiMain's lists not shown */
+    unsigned long kept;                  /* HmiMain's lists not shown for it */
     uint32_t ycc_saved[6];               /* L1YCR0..L1YCB1 applied before our take (the camera's matrix) */
     int ycc_have, ycc_logged;
     long long post_ms;                   /* l1_tick logs L1's applied state then (after a hand-back, a cid 28 list) */
@@ -877,6 +879,15 @@ static int l1_show_hook(int *cids, int n, int display)
         return add ? show_with_menu(cids, n, display) : L1S.real_show(cids, n, display);
     }
     pthread_mutex_lock(&g_l1m);
+    if (display == 0 && cids && L1S.keep_cid && L1S.asserting && !L1S.blocked) {
+        L1S.last_no28_ms = l1_now_ms();
+        L1S.last_list_28 = 0;
+        L1S.kept++;
+        LOGI(TAG, "HmiMain's list of %d not shown: the plugin's list with cid %d stays over L1 (%lu so far)", n,
+             L1S.keep_cid, L1S.kept);
+        pthread_mutex_unlock(&g_l1m);
+        return 0;
+    }
     add = display == 0 && cids && L1S.autost == AUTO_BACK && L1S.menu_off && !has_menu && g_l1api.opacity;
     pthread_mutex_unlock(&g_l1m);
     rc = add ? show_with_menu(cids, n, display) : L1S.real_show(cids, n, display);
@@ -1247,10 +1258,18 @@ void l1_handback(const char *why)
     L1S.want = 0;
     L1S.paused = 0;
     L1S.menu_off = 0;                    /* the plugin puts HmiMain's alpha back next */
+    L1S.keep_cid = 0;                    /* and HmiMain's list */
     L1S.again = 0;                       /* the screen is the plugin's to show again */
     if (L1S.autost == AUTO_ARMED || L1S.autost == AUTO_HELD)
         L1S.autost = AUTO_OFF;           /* shown or given back already: until the plugin has seen it (l1_auto_end) */
     handback_locked(why);
+    pthread_mutex_unlock(&g_l1m);
+}
+
+void l1_keep_list(int cid)
+{
+    pthread_mutex_lock(&g_l1m);
+    L1S.keep_cid = cid;
     pthread_mutex_unlock(&g_l1m);
 }
 
@@ -1703,6 +1722,8 @@ void l1_test_reset(void)
     L1S.mode_on = L1S.want = L1S.asserting = L1S.unbound = L1S.blocked = L1S.paused = 0;
     L1S.autost = AUTO_OFF;
     L1S.again = 0;
+    L1S.keep_cid = 0;
+    L1S.kept = 0;
     L1S.last28_ms = L1S.last_no28_ms = 0;
     L1S.last_list_28 = L1S.disable_pending = 0;
     memset(L1S.s, 0, sizeof L1S.s);

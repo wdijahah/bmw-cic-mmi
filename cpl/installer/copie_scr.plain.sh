@@ -87,12 +87,22 @@ else
     prog "100 CARPLAY UP TO DATE"
 fi
 if [ "$CHANGED" = 1 ] && [ -n "$CPL_DEFER_REBOOT" ]; then
-    echo "INSTALLED_REBOOT_DEFERRED (the install menu reboots)"
+    if [ "$CPL_FAILED" = 1 ]; then
+        echo "FAILED_REBOOT_DEFERRED (changes need the restart; the install menu reboots)"
+    else
+        echo "INSTALLED_REBOOT_DEFERRED (the install menu reboots)"
+    fi
     : >"$CPL_DEFER_REBOOT"
 elif [ "$CHANGED" = 1 ]; then
-    echo "INSTALLED_REBOOTING"
+    if [ "$CPL_FAILED" = 1 ]; then
+        echo "FAILED_REBOOTING (changes need the restart)"
+    else
+        echo "INSTALLED_REBOOTING"
+    fi
     flush
     "$V" sysreboot
+elif [ "$CPL_FAILED" = 1 ]; then
+    echo "STOPPED_ON_AN_ERROR"
 else
     echo "UP_TO_DATE_NO_REBOOT"
 fi

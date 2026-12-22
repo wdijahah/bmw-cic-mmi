@@ -7,9 +7,10 @@
  * (a global, returned by sb_get) with sb_set(sb, text, &icon [, temporary]). The text shown is at sb+200 and its icon
  * at sb+0xc4. The newer builds (4 arguments) keep a base text beside it: a temporary text replaces only what is shown,
  * and an empty temporary text shows the base again. B1009-500-1019C's setter has no such mode (3 arguments): the
- * text found there is kept here and written back. Beside an icon HmiMain gives the text 110 pixels, too few for
- * "CarPlay", which it then cuts; without one 165. So it is written without an icon (handle 0, ResourceHandleInvalid), as
- * HmiMain does for a station's name.
+ * text found there is kept here and written back. B1003-500-0947B's has 3 arguments too, but takes the icon itself, not
+ * a pointer to it: that build has no ResourceHandle, its ids are plain values, and -1 is no icon. Beside an icon HmiMain
+ * gives the text 110 pixels, too few for "CarPlay", which it then cuts; without one 165. So it is written without an
+ * icon (handle 0, ResourceHandleInvalid; -1 on 0947B), as HmiMain does for a station's name.
  *
  * Entertainment details (the split screen's page, CMainMenuEntertainmentSplitscreenController). Six lines, each an icon
  * and a text, both CHmiLabels (found by id and dynamic_cast to it), in two arrays {data, count}. Vtable slot +0x34
@@ -36,8 +37,9 @@ struct MetaBuild {
     const char* version;            /* the HmiMain profile's name: this, alone or before a space */
     unsigned long vt_label, vt_content;  /* CHmiLabel, CHmiContentData vptrs (vtable + 8) */
     unsigned long sb_get, sb_set;   /* status bar object getter, text setter */
-    unsigned char sb_args;          /* 4: (sb, text, &icon, temporary); 3: (sb, text, &icon) */
-    unsigned long cur_source;       /* (connection master, sink) -> the sink's current EAudioSource */
+    unsigned char sb_args;          /* 4: (sb, text, &icon, temporary); 3: (sb, text, &icon); 2: (sb, text, icon) */
+    unsigned long cur_source;       /* (connection master, sink) -> the sink's current EAudioSource; 0947B's takes the
+                                       connection master alone (sink 0) and leaves the second argument unread */
     /* The entertainment details page: its vptr (0: not supported in this build), the functions in its slots +0x34, +0x38,
      * +0 and +4, the function that places one line, the offset of its icon array (the text array is 0x10 and the source
      * 0x24 after it). */
@@ -47,6 +49,11 @@ struct MetaBuild {
     const unsigned char *sig_sb_get, *sig_sb_set, *sig_cur_source;
     const unsigned char* sig_page;  /* 5 x 16 bytes, in the order of kPageSigs, then the two thunks' first 16; 0: the real ones */
 };
+
+/* B1003-500-0947B's setter and current source: their code is 1019C's (sb_set but for the icon taken by value), only
+ * the offsets of their GOT pointer differ. */
+const unsigned char kSig0947BSbSet[16] = {0x86,0x2f,0x96,0x2f,0xc6,0x2f,0xe6,0x2f,0x22,0x4f,0x0c,0xc7,0x0b,0xdc,0x0c,0x3c};
+const unsigned char kSig0947BCurSource[16] = {0xc6,0x2f,0xe6,0x2f,0x22,0x4f,0x0e,0xc7,0x0d,0xdc,0x0c,0x3c,0xfc,0x7f,0x48,0x24};
 
 /* Read in each build's HmiMain (static reading, nothing ran). Addresses as loaded (text 0x08040000). The first three
  * were read in a disassembler; the others were ported from them (1123S or 1019C) by matching each function the row
@@ -68,6 +75,10 @@ const MetaBuild kMetaBuilds[] = {
     {"B1107-501-1123Q", 0x091bbf98UL, 0x091bb908UL,
      0x089b61f4UL, 0x089b6bf4UL, 4, 0x0899e8fcUL,
      0x0917e854UL, 0x0898b818UL, 0x08991a68UL, 0x08247244UL, 0x0824728cUL, 0x08992650UL, 0x440, 0, 0, 0, 0},
+    /* B1107-501-1123O Build 38, ported by hmi_meta.py */
+    {"B1107-501-1123O", 0x091bbbc8UL, 0x091bb538UL,
+     0x089b5ed8UL, 0x089b68d8UL, 4, 0x0899e5e0UL,
+     0x0917e488UL, 0x0898b4fcUL, 0x0899174cUL, 0x082471a4UL, 0x082471ecUL, 0x08992334UL, 0x440, 0, 0, 0, 0},
     /* B1107-501-1123C Build 15, ported by hmi_meta.py */
     {"B1107-501-1123C", 0x091bad50UL, 0x091ba6c0UL,
      0x089b573cUL, 0x089b613cUL, 4, 0x0899de44UL,
@@ -116,8 +127,14 @@ const MetaBuild kMetaBuilds[] = {
     {"B1009-500-1023C", 0x08ef71ccUL, 0x08ef6b44UL,
      0x088f28dcUL, 0x088f3214UL, 3, 0x088dea24UL,
      0x08eba4dcUL, 0x088ccc84UL, 0x088d287cUL, 0x08202d90UL, 0x08202dd8UL, 0x088d3350UL, 0x1a0, 0, 0, 0, 0},
+    /* B1003-500-0947B Build 51, read in a disassembler. The status bar only: the entertainment page's lines take their
+     * ids by value on this build, which the page code here does not do (vt_page 0). */
+    {"B1003-500-0947B", 0x08ce08c0UL, 0x08ce024cUL,
+     0x087c2820UL, 0x087c306cUL, 2, 0x087b1070UL,
+     0, 0, 0, 0, 0, 0, 0, 0, kSig0947BSbSet, kSig0947BCurSource, 0},
 };
-/* First bytes of the functions called, the same in every row (sb_set: by its argument count). */
+/* First bytes of the functions called, the same in every row without its own (sb_set: by its argument count; a row with
+ * sb_args 2 always has its own). */
 const unsigned char kSigSbGet[16] = {0xc6,0x2f,0xe6,0x2f,0x22,0x4f,0x06,0xc7,0x05,0xdc,0x0c,0x3c,0xf3,0x6e,0x05,0xd0};
 const unsigned char kSigCurSource[16] = {0xc6,0x2f,0xe6,0x2f,0x22,0x4f,0x13,0xc7,0x12,0xdc,0x0c,0x3c,0xf8,0x7f,0x48,0x24};
 const unsigned char kSigSbSet4[16] = {0x86,0x2f,0x96,0x2f,0xa6,0x2f,0xb6,0x2f,0xc6,0x2f,0xd6,0x2f,0xe6,0x2f,0xcb,0xff};
@@ -149,7 +166,7 @@ const unsigned kLabelSetVisible = 0x5c, kLabelContent = 0xe0, kContentSetId = 0x
 const unsigned kSbText = 200, kSbIcon = 0xc4;
 /* The status bar's text while CarPlay's sound is ours and current. */
 const char* const kSbCarPlay = "CarPlay";
-const unsigned long kSbNoIcon = 0;
+const unsigned long kSbNoIcon = 0, kSbNoIconId = 0xffffffffUL;   /* no icon: the handle, or the id (sb_args 2) */
 /* Entertainment details page: vtable slots, and BMW's iPod lines: place(page, line, y, text rows, x), y over 1000 hides
  * the line; the icons; HmiMain's empty text. */
 const unsigned kPageRefresh = 0x34, kPageLayout = 0x38, kPageDtor = 0, kPageDtorDel = 4;
@@ -290,10 +307,14 @@ int sb_source() {
     typedef int (*Cur)(void*, int);
     return g_cm ? ((Cur)g_mb->cur_source)(g_cm, 0) : -1;
 }
+unsigned long sb_no_icon() { return g_mb->sb_args == 2 ? kSbNoIconId : kSbNoIcon; }
 void sb_write(void* sb, const HmiStr* s, unsigned long icon) {
     if (g_mb->sb_args == 4) {
         typedef void (*Set4)(void*, const void*, const unsigned long*, int);
         ((Set4)g_mb->sb_set)(sb, &s->p, &icon, 1);   /* temporary: BMW's base text stays */
+    } else if (g_mb->sb_args == 2) {
+        typedef void (*Set2)(void*, const void*, unsigned long);
+        ((Set2)g_mb->sb_set)(sb, &s->p, icon);
     } else {
         typedef void (*Set3)(void*, const void*, const unsigned long*);
         ((Set3)g_mb->sb_set)(sb, &s->p, &icon);
@@ -301,11 +322,11 @@ void sb_write(void* sb, const HmiStr* s, unsigned long icon) {
 }
 int sb_text_ours(void* sb) { return str_same((char*)sb + kSbText, &g_sb.text); }
 /* Text and icon: with our text but an icon again, HmiMain would cut it. */
-int sb_ours(void* sb) { return sb_text_ours(sb) && word(sb, kSbIcon) == kSbNoIcon; }
+int sb_ours(void* sb) { return sb_text_ours(sb) && word(sb, kSbIcon) == sb_no_icon(); }
 /* Keeps what HmiMain has there, to put it back; never our own text, nor the missing icon that goes with it. */
 void sb_save(void* sb) {
     unsigned long icon = word(sb, kSbIcon);
-    if (sb_text_ours(sb)) { if (icon != kSbNoIcon) g_sb.saved_icon = icon; return; }
+    if (sb_text_ours(sb)) { if (icon != sb_no_icon()) g_sb.saved_icon = icon; return; }
     if (g_sb.saved && icon == g_sb.saved_icon && str_same((char*)sb + kSbText, &g_sb.saved_text)) return;
     str_copy_from(&g_sb.saved_text, (char*)sb + kSbText);
     g_sb.saved_icon = icon; g_sb.saved = 1;
@@ -323,7 +344,7 @@ void sb_job(void* ctx, int, void*) {
             str_set(&g_sb.text, j->want.text[0], j->want.n[0]);   /* always kSbCarPlay */
             if (!sb_ours(sb)) {
                 sb_save(sb);
-                sb_write(sb, &g_sb.text, kSbNoIcon);
+                sb_write(sb, &g_sb.text, sb_no_icon());
                 mlog_line("meta: status bar, no icon, ", &g_sb.text);
             }
             g_sb.written = 1;

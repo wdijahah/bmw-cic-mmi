@@ -105,6 +105,10 @@ struct airplay_server {
     atomic_bool back_running; /* from airplay_screen_back until its thread ends (back, failed or stopped) */
     int back_wait_ms; /* tests: every attempt's wait for SETUP 110 (0: the attempt's own) */
     int back_delay_ms; /* tests: the wait before the first attempt (0: BACK_DELAY_MS) */
+    int back_close_ms; /* tests: wait for an in-flight TEARDOWN when screen_open && screen_taken (0: default) */
+    int back_start_delay_ms; /* delay requested by the current screen-back run */
+    bool back_direct_first;  /* attempt 1 is direct Untake + requestUI (no pre-Take) */
+    bool back_wait_close;    /* wait briefly for in-flight TEARDOWN before Untake */
 };
 
 /* Pair-setup state (PairSetup). */

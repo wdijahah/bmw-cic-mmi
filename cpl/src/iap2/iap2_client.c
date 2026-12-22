@@ -42,6 +42,7 @@ struct link_run {
     struct deadline deadline;
     enum iap2_stage stage; /* guarded by client->lock */
     int location_wanted;   /* phone sent 0xFFFA; guarded by client->lock */
+    unsigned periodic_logged; /* bitmask for first-seen periodic rx INFO log */
 };
 
 struct iap2_client {
@@ -552,11 +553,23 @@ static struct outcome control_loop(struct link_run *run)
                 c->callbacks.on_location_wanted(c->user, wanted);
             break;
         }
-        default:
-            LOGI(run->tag, "iap2 rx=0x%04x %s", msg.id, iap2_message_name(msg.id));
+        default: {
+            unsigned bit = msg.id == IAP2_MSG_NOW_PLAYING_UPDATE ? 1u
+                           : msg.id == IAP2_MSG_LOCATION_INFORMATION ? 2u
+                           : msg.id == IAP2_MSG_POWER_UPDATE ? 4u : 0u;
+            if (!bit) {
+                LOGI(run->tag, "iap2 rx=0x%04x %s", msg.id, iap2_message_name(msg.id));
+            } else if (!(run->periodic_logged & bit)) {
+                run->periodic_logged |= bit;
+                LOGI(run->tag, "iap2 rx=0x%04x %s (further periodic updates at TRACE)",
+                     msg.id, iap2_message_name(msg.id));
+            } else {
+                LOGT(run->tag, "iap2 rx=0x%04x %s", msg.id, iap2_message_name(msg.id));
+            }
             if (c->callbacks.on_message)
                 c->callbacks.on_message(c->user, run->link, msg.id, msg.body, msg.len);
             break;
+        }
         }
         iap2_message_free(&msg);
         if (result.done)

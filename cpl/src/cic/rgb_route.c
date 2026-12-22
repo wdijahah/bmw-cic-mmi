@@ -180,6 +180,8 @@ struct flip_ctx {
     int applied;                     /* that flip was applied (acked) in this run of the thread */
     unsigned fails;
     int stats;                       /* the timings only feed the per-50-flips line: none of them with logging off */
+    long long last_l1_ms;            /* last l1_timer() run (throttled to <= 100 Hz) */
+    long long last_activity_us;      /* last flip or "same" report (for adaptive idle poll) */
 };
 
 #ifndef __QNXNTO__
@@ -376,6 +378,8 @@ static void flip_begin(struct flip_ctx *c)
     c->applied = 0;
     c->stats = CP_LOG_ON(CP_LOG_INFO);
     c->s.t0 = c->s.last_poll = now_us();
+    c->last_activity_us = c->s.t0;
+    c->last_l1_ms = c->s.t0 / 1000;
     c->s.cpu0_us = thread_cpu_us();
     c->s.dsp_drops0 = mb[CPR_D_DROPS];
     c->s.last_err = mb[CPR_D_LAST_ERR];
@@ -432,9 +436,18 @@ static int flip_poll(struct flip_ctx *c)
         thread_fail("rgb.dsp.version");
         return -1;
     }
-    l1_timer();
+    {
+        long long t_ms = c->stats ? seen / 1000 : now_ms();
+        if (t_ms - c->last_l1_ms >= 10) {
+            c->last_l1_ms = t_ms;
+            l1_timer();
+        }
+    }
     if (seq == c->last_ack) {
+        unsigned long prev_sames = s->sames;
         same_poll(s, mb, seq, c->cfg, c->session);
+        if (s->sames != prev_sames)
+            c->last_activity_us = c->stats ? seen : now_us();
         return 0;
     }
     if (mb[CPR_D_MAGIC] != CPR_DSP_MAGIC || mb[CPR_D_SESSION] != c->session || mb[CPR_D_CFG_SEQ] != c->cfg) {
@@ -578,6 +591,7 @@ static int flip_poll(struct flip_ctx *c)
                  t2 / 1000 - R.t_start, R.first_kfs);
     }
     R.flipped_any = 1;
+    c->last_activity_us = t2;
     live_mark(mb, t2 / 1000, sent);
     s->sames += mb[CPR_D_SAME] - s->same_seen;    /* the ones the flip came after: counted, nothing to wait for */
     s->same_seen = mb[CPR_D_SAME];
@@ -593,7 +607,14 @@ static void flip_run(struct flip_ctx *c)
     struct flip_stats *s = &c->s;
     flip_begin(c);
     while (R.active) {
-        sleep_us(g_t.poll_us);
+        unsigned wait_us = g_t.poll_us;
+        if (R.flipped_any && now_us() - c->last_activity_us >= 250000LL) {
+            unsigned idle_us = wait_us * 10u;
+            if (idle_us > 10000u)
+                idle_us = 10000u;
+            wait_us = idle_us;
+        }
+        sleep_us(wait_us);
         if (flip_poll(c) != 0)
             break;
     }
@@ -1166,6 +1187,10 @@ void cicplay_rgb_screen_wait(int waiting, int back)
 /* HmiMain's show lists on display 0 so far: the plugin's menu_hold re-shows only after one (each list without cid 28
  * disables gf 6 in layermanager). */
 unsigned long cicplay_l1_hmi_shows(void) { return l1_hmi_shows(); }
+
+/* Before cicplay_l1_take: the plugin's list with its menu layer over L1 stays while L1 is ours (cid; 0 off, as after
+ * cicplay_l1_release): HmiMain's lists without cid 28 are not shown then (l1_layer.h l1_keep_list). */
+void cicplay_l1_keep_list(int cid) { l1_keep_list(cid); }
 
 void cicplay_rgb_stop(void)
 {

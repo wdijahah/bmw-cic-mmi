@@ -10,6 +10,9 @@
  *                 CPL_AUXSRC_STATE); by hand only.
  *   auxsrc probe  looks only, writes nothing; exit 0 AUX1, 10 CD1 (older
  *                 auxsrc), 11 DEC2, 12 mixed, and one line on stdout.
+ *   auxsrc nosvs  points Second's isSpeechActivatedBySwt() at the file named
+ *                 on nosvs.on's first line (an existing one, written by the
+ *                 installer), or at ax_nosvs_fake when it names none.
  * The search looks only at the AX_WIN bytes after Second's image
  * (auxsrc_core.h); nothing else, even when it finds nothing. Runs at priority
  * AUXSRC_PRIO round robin, libcicplay's own: while the CIC starts, the SH4 is
@@ -230,6 +233,22 @@ static void probe_report(int rc, int n_scan) {
          n_scan, rc);
   say(0, "probe: code, AUX1 bodies found", (u32)rc, (u32)n_scan);
 }
+/* nosvs.on's first line into t (n bytes): the existing file the installer
+ * found for isSpeechActivatedBySwt() to see; empty when the file has none */
+static const char *nosvs_target(char *t, int n) {
+  FILE *f = fopen(CPL_NOSVS_ON, "r");
+  t[0] = 0;
+  if (f) {
+    if (!fgets(t, n, f))
+      t[0] = 0;
+    fclose(f);
+  }
+  t[strcspn(t, "\r\n")] = 0;
+  if (g_log)
+    fprintf(g_log, "nosvs: nosvs.on names \"%s\"%s\n", t,
+            t[0] ? "" : " (none: " AX_NOSVS_DEFAULT_NAME ")");
+  return t;
+}
 /* what: dec2 (the name to set), aux1 (back), probe, nosvs */
 static int run(const char *what) {
   char path[40];
@@ -256,7 +275,8 @@ static int run(const char *what) {
   io.pause = pause_ms;
   io.say = say;
   if (nosvs) {
-    rc = ax_nosvs(&io, base);
+    char target[128];
+    rc = ax_nosvs(&io, base, nosvs_target(target, (int)sizeof target));
     close(fd);
     return rc;
   }

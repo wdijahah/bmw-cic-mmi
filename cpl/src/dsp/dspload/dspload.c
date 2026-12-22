@@ -119,13 +119,16 @@
  * and FNV-1a 32 of the whole file with the patch sites read as their old words (so an
  * already patched copy matches too); 0 = not checked. The 2363004-byte image keeps
  * upstream's check (size + the old words). t[]: the .cinit table words a blob replaces
- * (stock words), slot: the free SDRAM a blob may load into, [lo, hi); 0 = no blob. */
+ * (stock words), slot: the free SDRAM a blob may load into, [lo, hi); 0 = no blob.
+ * fnv2: a second build of the same image that holds the same words at every site, table, hook, entry and
+ * blob slot, and leaves the blob's addresses alone (0 = none); the row and its blob serve both. */
 static const struct {
     const char *name; long size; unsigned entry, fnv;
     struct { long off; unsigned old_w, new_w, prev_w; } p[NPATCH];   /* prev_w: an earlier new_w (0 none) */
     struct { long off; unsigned old_w; } t[NTAB];
     unsigned slot_lo, slot_hi;
     struct { long off; unsigned addr, old_w; } h[NHOOK];   /* B call sites a v2 blob re-points; 0 = none */
+    unsigned fnv2;
 } kImg[] = {
     /* Entry, FNV, table words, gap and hook sites of this image (C1A / B1107-501-1121A, DSP 4.05).
      * Its blob is another file (h264blob_2363004.bin, linked at 0x819f70e0): 2356132's blob
@@ -209,7 +212,12 @@ static const struct {
      * 2356132 row's sites mapped by word alignment of the two images (cross-checked from the 2362232 row);
      * AVPipeReady was recompiled, the other functions around the sites are the same code. Its IPC code starts
      * the main code section, so the hook sites are elsewhere. Its own data ends at 0x819c7f18: the gap
-     * is larger than in the 2010 images. Blob h264blob_2026684.bin, linked at 0x819f70e0 like 2363004's. */
+     * is larger than in the 2010 images. Blob h264blob_2026684.bin, linked at 0x819f70e0 like 2363004's.
+     * fnv2: CIC B0909-500-0920E's image (the same size, build "Apr 16 2009"), untested on hardware. 422 words
+     * differ: the version string, three small low sections and some DVD subpicture data placed lower (the
+     * .cinit records and MVK/MVKH pairs that point at them), and the subpicture decoder's buffer count
+     * (4 -> 3) and record size. Every word this row checks, every address the blob uses and the blob slot
+     * are the same; its own data ends at 0x819c7e98, below the slot. */
     { "2026684", 2026684L, 0x819c70a0u, 0x8b989a16u, {
         { 0x065874L, 0x02016829u, 0x02028029u, 0x02019029u },   /* width <= 1280 (prev_w = 800) */
         { 0x18dd9cL, 0x02801728u, 0x028019a8u },
@@ -231,7 +239,7 @@ static const struct {
     }, 0x819c7f18u, 0x81ec0000u,
     {   /* pciipc_stream_dma_step: B pci_master_read (0x81f4c5b8), B pci_master_write (0x81f4c4c8) */
         { 0x042da8L, 0x81ec3074u, 0x0112ab10u }, { 0x042e68L, 0x81ec3134u, 0x01127510u },
-    } },
+    }, 0x6e7b4197u },
     { "2356132-20100420", 2356132L, 0x819dd8a0u, 0x8319b024u, {
         { 0x0996f8L, 0x02016829u, 0x02028029u, 0x02019029u },   /* width <= 1280 (prev_w = 800) */
         { 0x1dc2c4L, 0x02801728u, 0x028019a8u },
@@ -468,7 +476,7 @@ static int patch(const char *out)
     }
     if (kImg[k].fnv) {
         unsigned h = fnv1a(img, n);
-        if (h != kImg[k].fnv) { printf("PATCH unknown DSP image (%s: fnv 0x%08x)\n", kImg[k].name, h); free(img); blob_free(&nb); return 1; }
+        if (h != kImg[k].fnv && !(kImg[k].fnv2 && h == kImg[k].fnv2)) { printf("PATCH unknown DSP image (%s: fnv 0x%08x)\n", kImg[k].name, h); free(img); blob_free(&nb); return 1; }
     }
     for (i = 0; i < NPATCH; i++)
         put_be32(img + kImg[k].p[i].off, kImg[k].p[i].new_w);

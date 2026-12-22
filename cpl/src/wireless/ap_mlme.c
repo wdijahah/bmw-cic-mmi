@@ -535,6 +535,16 @@ const char *ap_sta_gone_text(int why)
 /* Another station than the phone, while the phone is still here: refuse it (AP_STA_QUIET_MS). */
 static int refuse_other(struct ap_mlme *ap, const uint8_t *sta, uint64_t now_ms, const char *what)
 {
+    for (int i = 0; i < ap->shut_out_n; i++) {
+        if (memcmp(ap->shut_out[i], sta, 6) != 0)
+            continue;
+        ap->st.sta_refused++;
+        if (memcmp(ap->refused_mac, sta, 6) != 0) {
+            memcpy(ap->refused_mac, sta, 6);
+            LOGI(TAG, "%s from another known phone refused (status 17): another phone has been chosen", what);
+        }
+        return 1;
+    }
     if (!ap->sta_assoc || memcmp(ap->sta_mac, sta, 6) == 0)
         return 0;
     int handshaking = !ap->sta_authorized && now_ms - ap->sta_assoc_ms < AP_STA_QUIET_MS;
@@ -933,6 +943,12 @@ void ap_mlme_init(struct ap_mlme *ap, const struct ap_mlme_cfg *cfg, const struc
                                   cfg->gtk);
 }
 
+void ap_mlme_set_pmk(struct ap_mlme *ap, const uint8_t pmk[WPA2_PMK_LEN])
+{
+    memcpy(ap->cfg.pmk, pmk, WPA2_PMK_LEN);
+    memcpy(ap->wpa2.pmk, pmk, WPA2_PMK_LEN);
+}
+
 void ap_mlme_free(struct ap_mlme *ap)
 {
     if (!ap)
@@ -950,15 +966,19 @@ static void rx_amsdu(struct ap_mlme *ap, const uint8_t *p, size_t len)
 {
     while (len >= 14u + 8u) {
         size_t n = (size_t)p[12] << 8 | p[13], step;
-        uint8_t eth[1600];
-        if (n < 8u || 14u + n > len || memcmp(p + 14, LLC_SNAP, 6) != 0 || 14u + n - 8u > sizeof(eth)) {
+        uint8_t stack_eth[1600];
+        if (n < 8u || 14u + n > len || memcmp(p + 14, LLC_SNAP, 6) != 0 || 14u + n - 8u > sizeof(stack_eth)) {
             ap->rx_unknown++;
             return;
         }
+        size_t eth_len = 14u + n - 8u;
+        uint8_t *eth = (ap->ops.rx_eth && ap->ops.rx_eth_buf) ? ap->ops.rx_eth_buf(ap->ops.user, eth_len) : NULL;
+        if (!eth)
+            eth = stack_eth;
         memcpy(eth, p, 12);
         memcpy(eth + 12, p + 20, n - 6u); /* EtherType and payload */
         if (ap->ops.rx_eth)
-            ap->ops.rx_eth(ap->ops.user, eth, 14u + n - 8u);
+            ap->ops.rx_eth(ap->ops.user, eth, eth_len);
         step = (14u + n + 3u) & ~(size_t)3u;
         if (step >= len)
             return;
@@ -1027,16 +1047,20 @@ static void rx_data(struct ap_mlme *ap, const uint8_t *mpdu, size_t len, const s
         return;
 
     /* Build 802.3 Ethernet frame (DA=Addr3, SA=Addr2, EtherType, payload). */
-    uint8_t eth[1600];
-    if (14u + plen > sizeof(eth))
+    size_t eth_len = 14u + plen;
+    uint8_t stack_eth[1600];
+    if (eth_len > sizeof(stack_eth))
         return;
+    uint8_t *eth = (ap->ops.rx_eth && ap->ops.rx_eth_buf) ? ap->ops.rx_eth_buf(ap->ops.user, eth_len) : NULL;
+    if (!eth)
+        eth = stack_eth;
     memcpy(eth + 0, mpdu + 16, 6); /* DA = Addr3 */
     memcpy(eth + 6, mpdu + 10, 6); /* SA = Addr2 */
     eth[12] = llc[6];
     eth[13] = llc[7];
     memcpy(eth + 14, payload, plen);
     if (ap->ops.rx_eth)
-        ap->ops.rx_eth(ap->ops.user, eth, 14u + plen);
+        ap->ops.rx_eth(ap->ops.user, eth, eth_len);
 }
 
 /* IEEE 802.11-2016 11.3.3: a Class 3 frame (data) from a station that is not associated is answered with a
@@ -1074,7 +1098,7 @@ void ap_mlme_rx_80211(struct ap_mlme *ap, const uint8_t *mpdu, size_t len,
     uint8_t type = (fc0 >> 2) & 0x03u;
     uint8_t subtype = (fc0 >> 4) & 0x0fu;
 
-    if (type == FC_TYPE_CTRL) { /* RXFLTMAP1 0x0fff lets subtypes 0..11 through: BAR (8) and PS-Poll (10) */
+    if (type == FC_TYPE_CTRL) { /* RXFLTMAP1 0x0500 lets only BAR (8) and PS-Poll (10) through */
         if (subtype == SUBTYPE_PS_POLL)
             handle_ps_poll(ap, mpdu, len, now_ms);
         else if (subtype == SUBTYPE_BAR)
@@ -1237,6 +1261,20 @@ static void deauth_sta(struct ap_mlme *ap, uint16_t reason_code, int why)
 void ap_mlme_deauth_sta(struct ap_mlme *ap, uint16_t reason_code)
 {
     deauth_sta(ap, reason_code, AP_STA_GONE_STOP);
+}
+
+void ap_mlme_shut_out(struct ap_mlme *ap, uint8_t macs[][6], int n)
+{
+    if (!ap)
+        return;
+    ap->shut_out_n = n < AP_SHUT_OUT_MAX ? n : AP_SHUT_OUT_MAX;
+    memcpy(ap->shut_out, macs, (size_t)ap->shut_out_n * 6u);
+    memset(ap->refused_mac, 0, sizeof(ap->refused_mac));
+    for (int i = 0; i < ap->shut_out_n; i++)
+        if (ap->sta_assoc && memcmp(ap->shut_out[i], ap->sta_mac, 6) == 0) {
+            LOGI(TAG, "the associated phone makes room for the chosen one");
+            deauth_sta(ap, 5u /* AP cannot handle all associated stations */, AP_STA_GONE_STOP);
+        }
 }
 
 void ap_mlme_tick(struct ap_mlme *ap, uint64_t now_ms)

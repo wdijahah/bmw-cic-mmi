@@ -3,7 +3,7 @@
  * aap_paths.h, with its own directory so both plugins can be installed side
  * by side. Written under CPL_DIR at runtime: logs (only while CPL_LOGS_ON
  * exists), the AirPlay pairing state (CPL_STATE_DIR), the mode file of the
- * plugin's Auto-open button (autostart.off) and the auto-open marker
+ * plugin's Auto-open setting (autostart.off) and the auto-open marker
  * (autostart.run, only around an automatic start). */
 #ifndef CPL_PATHS_H
 #define CPL_PATHS_H
@@ -11,13 +11,17 @@
  * CPPlugin), sent to the phone as the accessory's firmware version, written to
  * the stick's VERSION by cpl/tools/build.py (the installer's first line). Set
  * it for every stick. */
-#define CPL_VERSION "2026.12.16"
+#define CPL_VERSION "2026.12.19"
 #define CPL_DIR                                                                \
   "/mnt/hbdebug/cpl" /* HDD: binaries + MFi identity (installer) */
 #define CPL_LOGS_ON CPL_DIR "/logs.on" /* exists = logging enabled */
 #define CPL_LOGDIR CPL_DIR "/logs" /* log files (only when enabled) */
 #define CPL_LIB CPL_DIR "/libcicplay.so"
+#define CPL_XML CPL_DIR "/CPPlugin.xml" /* HMI menu description (HDD, loaded on deferred plugin start) */
 #define CPL_MFI_DIR CPL_DIR "/mfi" /* certificate.p7b + identity.pk8 */
+/* iAP2 PowerSourceUpdate: current (mA) offered to the iPhone over USB (standard
+ * USB 2.0 data-port maximum). */
+#define CPL_CHARGE_MA 500
 #define CPL_ICONS_DIR                                                          \
   CPL_DIR "/icons" /* OEM exit icon PNGs + optional label.txt (installer) */
 #define CPL_OEM_LABEL "BMW" /* default oemIconLabel without icons/label.txt */
@@ -78,8 +82,9 @@
  * the CIC being switched off. The first one is tried again (CPL_AUTO_RETRY takes
  * the marker's place until an automatic start finishes). A second in a row, or a
  * new CPL_HMI_CORE since the marker, counts as a crash: the marker stays, and
- * auto-open stays off until the Auto-open button is pressed. */
+ * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
+#define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: never */
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */
@@ -125,6 +130,9 @@
 #define CPL_USB_AGAIN_MAX                                                      \
   3 /* automatic Connects after a USB hang, per CIC start */
 #define CPL_USB_AGAIN_GIVE_UP_MS 30000
+/* Clamp R on after the session it ended: the automatic Connect is given up this long after (the old session's close
+ * and the cooldown come first). */
+#define CPL_CLAMP_AGAIN_GIVE_UP_MS 60000
 
 /* The media engine's owner's manual sync, paused while CarPlay starts (auto-open
  * thread, only while Auto-open is on; once per CIC start). Both libraries are
@@ -227,6 +235,10 @@
 #define CPL_DSPLOAD CPL_DIR "/dspload"
 #define CPL_DSP_IMG CPL_DIR "/dvd_dm642_cpl.bin"
 #define CPL_LIVE_STOP "/dev/shmem/cpl.live.stop"
+/* cicaalive's exit status when the DSP is stuck (a stream buffer never given back, or stream 0x20 still held by an
+ * earlier session): only a DSP reboot frees it, so the next session reboots the DSP (dsp_patch_ensure). The same
+ * value as cicaalive's aap_paths.h AAP_EXIT_DSP_STUCK: change them together. */
+#define CPL_LIVE_EXIT_DSP_STUCK 3
 #define CPL_LIVE_RING "/cpl_live"
 #define CPL_AA_LIVE_RING "/cicaa_live"
 #define CPL_LIVE_MAGIC                                                         \
@@ -270,6 +282,11 @@
  * path adds its 200 ms FIFO, up to 147 ms with the DSP (pull) and the DSP's own
  * buffer (not measured). What iOS does with a non-zero value is not known. */
 #define CPL_MEDIA_LATENCY_US 0
+
+/* Switch: with popups.on (CPLSET on the stick) the HMI menu layer (cid 256) stays, while CarPlay is shown, in the
+ * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
+ * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
+#define CPL_POPUPS_ON CPL_DIR "/popups.on"
 
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
  * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
@@ -324,6 +341,12 @@
  * LHD, 1 RHD; missing or anything else = 0. Set from the stick
  * (CPLSET/drive.txt), read by libcicplay at each Connect. */
 #define CPL_DRIVE_TXT CPL_DIR "/drive.txt"
+/* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; the phone is paused
+ * meanwhile and plays again if the car comes back on. No file: 5. Set by the install menu's Config (Disconnect delay)
+ * and from the stick (CPLSET/offdelay.txt), read at each Connect. */
+#define CPL_OFF_DELAY_TXT CPL_DIR "/offdelay.txt"
+#define CPL_OFF_DELAY_DEFAULT_S 5
+#define CPL_OFF_DELAY_MAX_S 30
 /* Configurable button-hook mappings (key=action per line, cpl_buttons.h). Set
  * from the stick (CPLSET/buttons.txt), read by cpl_hmi at each Connect. */
 #define CPL_BUTTONS_TXT CPL_DIR "/buttons.txt"

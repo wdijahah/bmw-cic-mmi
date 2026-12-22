@@ -27,6 +27,9 @@ struct ap_mlme_ops {
     int (*sta_media_status)(void *user, uint8_t mac_id, int connected);
     /* Deliver one decrypted 802.3 Ethernet frame (without FCS) to lwIP. */
     void (*rx_eth)(void *user, const uint8_t *eth_frame, size_t len);
+    /* Optional: return a writable buffer of at least len bytes for the next rx_eth call
+     * (e.g. a slot in a receive batch) to avoid an extra frame copy; NULL uses a stack buffer. */
+    uint8_t *(*rx_eth_buf)(void *user, size_t len);
     /* Random 32 bytes for ANonce. */
     void (*rand_bytes)(void *user, uint8_t *out, size_t len);
     /* STA lifecycle notifications. */
@@ -115,6 +118,8 @@ const char *ap_sta_gone_text(int why);
 /* Data from a station not associated is answered with a Deauthentication (reason 7) at most this often per address. */
 #define AP_CLASS3_DEAUTH_MS 1000u
 
+#define AP_SHUT_OUT_MAX 16
+
 struct ap_mlme_stats {
     /* power save */
     unsigned ps_queued;  /* unicast frames held for the dozing phone */
@@ -147,6 +152,8 @@ struct ap_mlme {
     struct ap_sta_assoc_info sta_info;
     uint64_t last_sta_rx_ms;
     uint64_t sta_assoc_ms;      /* when it associated */
+    uint8_t shut_out[AP_SHUT_OUT_MAX][6]; /* ap_mlme_shut_out */
+    int shut_out_n;
     uint8_t refused_mac[6];     /* the last station refused: logged once per address */
     uint8_t class3_mac[6];      /* the last station not associated that sent data and was deauthenticated */
     uint64_t class3_ms;         /* when */
@@ -179,7 +186,7 @@ struct ap_mlme {
 
 /* Every this many unicast data frames, one asks the firmware for a TX report. The report comes back as a bulk IN
  * transfer of its own and feeds only the radio line's counters, so a sample is enough. */
-#define AP_TX_REPORT_EVERY 32u
+#define AP_TX_REPORT_EVERY 128u
 
 void ap_mlme_init(struct ap_mlme *ap, const struct ap_mlme_cfg *cfg, const struct ap_mlme_ops *ops);
 /* Frees what ap_mlme_init and BA sessions allocated (the STA is dropped without a frame). */
@@ -206,8 +213,16 @@ void ap_mlme_tick(struct ap_mlme *ap, uint64_t now_ms);
  * while after the queue emptied. Returns ms until it wants to be called again, or -1 for no deadline. */
 int ap_mlme_poll(struct ap_mlme *ap, uint64_t now_ms);
 
+/* A new WPA2 key (the passphrase changed): handshakes from here on use it. A station already authorized keeps its
+ * keys; one in the middle of its handshake with the old key fails it. */
+void ap_mlme_set_pmk(struct ap_mlme *ap, const uint8_t pmk[WPA2_PMK_LEN]);
+
 /* Force-deauthenticates the associated STA (if any). */
 void ap_mlme_deauth_sta(struct ap_mlme *ap, uint16_t reason_code);
+
+/* These stations are refused until the next call: other known phones, while one of them has been chosen. The associated
+ * station is deauthenticated if it is among them. */
+void ap_mlme_shut_out(struct ap_mlme *ap, uint8_t macs[][6], int n);
 
 /* Parses a (Re)Association Request (24-byte header included). 0 or -1. */
 int ap_mlme_parse_assoc_req(const uint8_t *mpdu, size_t len, int reassoc, struct ap_sta_assoc_info *out);

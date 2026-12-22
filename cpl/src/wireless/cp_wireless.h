@@ -55,8 +55,16 @@ void cp_wireless_stop(struct cp_wireless *w);
  * ("cancelled" if cfg.cancelled said so). */
 const char *cp_wireless_failed_step(void);
 
+/* 1 once the WLAN RX thread has ended by itself (bulk IN failed: the dongle was unplugged or its USB failed). Nothing
+ * comes from the phone after that: the session cannot go on. At once, also with no traffic to the phone. */
+int cp_wireless_dongle_gone(const struct cp_wireless *w);
 const char *cp_wireless_ssid(const struct cp_wireless *w);
 const char *cp_wireless_passphrase(const struct cp_wireless *w);
+/* If a phone has paired over Bluetooth since the last call: a new Wi-Fi passphrase, its WPA2 key in the access point
+ * (the old one no longer lets a station join) and kept for the next start. About 0.3 s of the CPU. Call it before
+ * reading cp_wireless_passphrase for the phone, from the thread that reads it. 1: made anew, 0: no pairing, -1: failed
+ * (the old one stays). */
+int cp_wireless_rotate_if_paired(struct cp_wireless *w);
 const uint8_t *cp_wireless_bssid(const struct cp_wireless *w);
 const char *cp_wireless_bt_mac(const struct cp_wireless *w);
 const char *cp_wireless_ipv4(const struct cp_wireless *w);
@@ -67,5 +75,11 @@ int cp_wireless_page_phone(struct cp_wireless *w, int force);
 void cp_wireless_drop_bt(struct cp_wireless *w);
 void cp_wireless_mark_manual_disconnect(struct cp_wireless *w, const char *peer_mac);
 void cp_wireless_clear_manual_disconnect(struct cp_wireless *w);
+/* Several phones (bt_stack.h). Called often, always from one thread: who CarPlay runs with (NULL: nobody), and so who may
+ * join. */
+void cp_wireless_phones(struct cp_wireless *w, const char *session_peer);
+/* CarPlay came up with this phone; sta: its Wi-Fi address if that is certain, else NULL. */
+void cp_wireless_phone_used(struct cp_wireless *w, const char *peer_mac, const uint8_t *sta);
+int cp_wireless_phone_by_wifi(struct cp_wireless *w, const uint8_t sta[6], char out[18]);
 
 #endif

@@ -460,6 +460,7 @@ static int live_once(ring_hdr *r, uint32_t vlead)
     pid_t parent = getppid();
     d.h = d.dbg = d.cmd = d.strm = 0; d.have_mem = 0;
     d.buf_back = d.started = d.stopped = d.errors = d.fatal = 0; d.mra = 0;
+    g_dsp_stuck = 0;   /* this session's: one after a DSP error that opens and ends cleanly is not stuck */
     pthread_mutex_lock(&g_clkmu);   /* the poll thread writes the clock too; reset clock-block session state */
     g_clk = 0; g_clk_tu = 0; g_dsp_off = 0; cb_reset(now_us()); g_vclk_us = 0;
     pthread_mutex_unlock(&g_clkmu);

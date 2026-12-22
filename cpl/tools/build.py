@@ -83,11 +83,16 @@ def third_party_sources(lib):
     return srcs
 
 
-def patched_tree(b, lib, *patches):
-    """A copy of the submodule third_party/<lib> under the build directory with these files of patches/ applied, one after
-    the other; the submodule is never modified. Every context and removed line must be where the patch says it is."""
-    src, dst = ROOT / 'third_party' / lib, b / 'patched' / lib
-    third_party_sources(lib)   # stops here if the submodule is not checked out
+def patched_tree(b, lib, *patches, src=None):
+    """A copy of third_party/<lib> (or `src`, when given) under the build directory with these files of patches/
+    applied, one after the other; the source tree is never modified. Every context and removed line must be where the
+    patch says it is."""
+    if src is None:
+        src = ROOT / 'third_party' / lib
+        third_party_sources(lib)   # stops here if the submodule is not checked out
+    else:
+        src = Path(src)
+    dst = b / 'patched' / lib
     files, name, at = {}, None, 0
     for patch, line in ((p, l) for p in patches for l in (ROOT / 'patches' / p).read_text(encoding='latin-1').splitlines()):
         if line.startswith('--- '):
@@ -301,11 +306,13 @@ def build_libcicplay(t, b, mbedtls):
     common = ['-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-Os', '-Wall',
               '-I' + rel(SRC / 'cic'), '-I' + rel(mbedtls / 'include'),
               '-DMBEDTLS_USER_CONFIG_FILE=<mbedtls_user_config.h>']
-    mbed_srcs = [f for f in sorted((mbedtls / 'library').glob('*.c'))
+    # mbed TLS with SH-4 assembly for the bignum core loops (mbedtls_bn_sh4.S), applied to a copy so aa/ stays untouched.
+    mbedtls_p = patched_tree(b, 'mbedtls', 'mbedtls-3.6.7-sh4.patch', src=mbedtls)
+    mbed_srcs = [f for f in sorted((mbedtls_p / 'library').glob('*.c'))
                  if f.name not in ('net_sockets.c', 'timing.c')]
     objs = compile_all(t, mbed_srcs, b / 'obj/mbedtls',
-                       ['-std=c99'] + common + ['-I' + rel(mbedtls / 'library')],
-                       deps=[SRC / 'cic/mbedtls_user_config.h'])
+                       ['-std=c99', '-DMBEDTLS_SH4_ASM'] + common + ['-I' + rel(mbedtls_p / 'library')],
+                       deps=[SRC / 'cic/mbedtls_user_config.h', SRC / 'cic/mbedtls_bn_sh4.h'])
     # The network is our own (QNX 6.3 for SH has no CDC NCM driver and no IPv6):
     # lwIP + src/net on the NCM pipes, under ap_net_lwip.c.
     lwip = ROOT / 'third_party/lwip'
@@ -376,8 +383,11 @@ def build_libcicplay(t, b, mbedtls):
     if r.returncode != 0:
         raise SystemExit(f'SH4 ChaCha/Poly verification failed:\n{r.stdout}{r.stderr}')
     objs += asm_objs
-    # AAC and the echo canceller: leaf functions, PIC, no relocations.
-    objs += compile_all(t, [SRC / 'cic' / f for f in ('aac_fb_sh4.S', 'aac_spectrum_sh4.S', 'aec_fast_sh4.S')],
+    # AAC, the echo canceller (its library replacements: aec_sse_<name>_sh4.S), and mbed TLS bignum core: leaf/local-call
+    # PIC, no relocations.
+    objs += compile_all(t, [SRC / 'cic' / f for f in ('aac_fb_sh4.S', 'aac_spectrum_sh4.S', 'aec_fast_sh4.S',
+                                                      'mbedtls_bn_sh4.S')]
+                        + sorted((SRC / 'cic').glob('aec_sse_*_sh4.S')),
                         b / 'obj/cicplay', ['-m4', '-ml', '-fPIC'])
     hmi_o = b / 'obj/cicplay/plugin_cpl_hmi.o'
     t.run('ntosh-g++-3.3.5', ['-m4', '-ml', '-D_QNX_SOURCE', '-fPIC', '-Os', '-fno-exceptions', '-fno-rtti',

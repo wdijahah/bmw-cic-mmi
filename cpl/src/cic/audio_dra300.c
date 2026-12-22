@@ -714,8 +714,8 @@ static void open_failed(struct dra_out *d, uint64_t now, uint64_t *retry_at, con
 
 /* ---------------- access units to the DSP's decoder (d->lock held) ---------------- */
 
-/* d->lock held, let go meanwhile. NULL, or why the session is lost. */
-static const char *aac_query(struct dra_out *d)
+/* d->lock held, let go meanwhile. NULL, or why the session is lost. Updates *nowp. */
+static const char *aac_query(struct dra_out *d, uint64_t *nowp)
 {
     struct dra300_pcm_stats st;
     void *h = d->h;
@@ -724,12 +724,13 @@ static const char *aac_query(struct dra_out *d)
     pthread_mutex_unlock(&d->lock);
     q = d->be->query(h, QUERY_MS, &st);
     pthread_mutex_lock(&d->lock);
+    *nowp = g_dra_now();
     if (q != DRA300_OK) {
-        d->aac->query_at = g_dra_now();
+        d->aac->query_at = *nowp;
         return ++d->query_misses >= QUERY_MISSES ? "its time info stays unanswered" : NULL;
     }
     d->query_misses = 0;
-    switch (dra_aac_time_info(d->aac, &st, g_dra_now())) {
+    switch (dra_aac_time_info(d->aac, &st, *nowp)) {
     case DRA_AAC_STALLED:
         return "it has units and consumes none";
     case DRA_AAC_DROPPED:
@@ -751,17 +752,18 @@ static const char *aac_query(struct dra_out *d)
 }
 
 /* One unit, or the wait until one may go. unit, *pend: the one not taken yet. NULL, or why the session is lost. */
-static const char *aac_step(struct dra_out *d, uint8_t *unit, size_t *pend)
+static const char *aac_step(struct dra_out *d, uint8_t *unit, size_t *pend, uint64_t *nowp)
 {
-    const uint64_t now = g_dra_now();
+    const uint64_t now = *nowp;
     void *h = d->h;
     int r, wait_ms;
     if (!*pend) {
         const uint64_t w = dra_aac_wait(d->aac, now);
         if (dra_aac_query_due(d->aac, now))
-            return aac_query(d);
+            return aac_query(d, nowp);
         if (w) {
             g_dra_wait(d, w);
+            *nowp = g_dra_now();
             return NULL;
         }
         const unsigned long trims = d->aac->trims, underruns = d->aac->underruns;
@@ -769,7 +771,7 @@ static const char *aac_step(struct dra_out *d, uint8_t *unit, size_t *pend)
         aac_events(d, trims, d->aac->overflows, underruns);
     } else if (d->stall_us && now - d->aac->query_at >= DRA_AAC_QUERY_US) {
         /* its input full, the unit waiting (a burst's too): still a time info every DRA_AAC_QUERY_US */
-        return aac_query(d);
+        return aac_query(d, nowp);
     }
     {   /* a full input waited for no longer than to the next time info */
         const uint64_t due = d->aac->query_at + DRA_AAC_QUERY_US;
@@ -783,8 +785,9 @@ static const char *aac_step(struct dra_out *d, uint8_t *unit, size_t *pend)
         pthread_mutex_unlock(&d->lock);
         r = d->be->write_unit(h, unit, *pend, wait_ms, pad, &pad_bytes);
         pthread_mutex_lock(&d->lock);
+        *nowp = g_dra_now();
         if (r > 0)
-            dra_aac_sent(d->aac, *pend, pad_bytes, g_dra_now());
+            dra_aac_sent(d->aac, *pend, pad_bytes, *nowp);
     }
     if (r > 0) {
         *pend = 0;
@@ -819,9 +822,12 @@ static void *writer_main(void *arg)
     }
 #endif
     pthread_mutex_lock(&d->lock);
+    uint64_t cached_now = 0;
+    int have_now = 0;
     while (!d->stop) {
-        uint64_t now = g_dra_now(), w;
+        uint64_t now = have_now ? cached_now : g_dra_now(), w;
         long r;
+        have_now = 0;
         if (d->h && d->open_gen != d->codec_gen) {
             session_close(d, 0, d->units ? "the media is AAC units now" : "the media is PCM now");
             pend = 0;
@@ -910,8 +916,7 @@ static void *writer_main(void *arg)
                 session_close(d, CLOSE_PLAY_OUT_MS, "idle");
                 continue;
             }
-            why = aac_step(d, unit, &pend);
-            now = g_dra_now();
+            why = aac_step(d, unit, &pend, &now);
             if (why) {
                 d->reopen_broken++;
                 LOGE(TAG, "[audio-dra300.aac_failed] AAC-LC on the DSP, after %lu units: %s: session closed, opened again",
@@ -919,9 +924,11 @@ static void *writer_main(void *arg)
                 pend = 0;
                 session_close(d, 0, "AAC-LC failed");
                 d->want_open = 1;
-                open_failed(d, now, &retry_at, "session_lost", "session lost (AAC-LC)");
+                open_failed(d, g_dra_now(), &retry_at, "session_lost", "session lost (AAC-LC)");
                 continue;
             }
+            cached_now = now;
+            have_now = 1;
             continue;
         }
         /* idle: nothing new for idle_stop_ms and nothing left to play (a rest below the target that never

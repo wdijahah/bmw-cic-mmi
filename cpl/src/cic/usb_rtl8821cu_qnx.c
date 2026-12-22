@@ -1,7 +1,7 @@
 /*
  * QNX 6.3.2 io-usb (libusbdi) backend for Realtek RTL8821CU (TP-Link Archer
  * T2UB Nano 2357:013c & generic 0bda:c820/c821/...), with automatic 0bda:1a2b
- * CD-ROM SCSI eject and SH4 cached-alias double-buffered Bulk IN <= 16 KB.
+ * CD-ROM SCSI eject and SH4 cached-alias Bulk IN <= 16 KB.
  */
 #include "usb_rtl8821cu_qnx.h"
 
@@ -36,6 +36,10 @@
  * without stalling Wi-Fi for seconds. */
 #define OUT_TIMEOUT_MS 500
 #define ABORT_WAIT_MS 1000
+/* Fits inside QNX libusbdi's largest usbdi_memchunk pool (8192 B), so usbd_setup_bulk resolves the
+ * physical address in user space without falling back to libc mphys() (MsgSendnc to procnto). Well
+ * above the largest WLAN bulk OUT (4096 B FW chunk + 48 B TX descriptor = 4144 B). */
+#define RTL_USB_OUT_BUF_SZ 8184u
 
 static int is_rtl8821cu(uint16_t vid, uint16_t pid)
 {
@@ -184,12 +188,19 @@ static void conn_put(void)
     pthread_mutex_unlock(&g_conn_lock);
 }
 
-/* ---- Async URB pipe helper (reuses usb_qnx.c's CLOCK_MONOTONIC pattern) ---- */
+/* ---- Async URB pipe helper (reuses usb_qnx.c's CLOCK_MONOTONIC and cached-view patterns) ---- */
+
+#define OC_LINE 32 /* SH7785 operand cache line */
 
 struct rtl_pipe {
     struct usbd_pipe *pipe;
     struct usbd_urb *urb;
-    uint8_t *buf;
+    uint8_t *mem;        /* usbd_alloc's pointer (passed to usbd_free) */
+    uint8_t *buf;        /* DMA buffer given to URB (32-byte aligned when cached alias is requested) */
+    const uint8_t *view; /* cached alias of buf when cached != 0, else buf */
+    void *map;           /* mmap64 mapping to munmap on close, or NULL */
+    size_t map_len;
+    int cached;
     size_t size;
     uint16_t mps;
     uint8_t ep_addr;
@@ -199,16 +210,86 @@ struct rtl_pipe {
     pthread_cond_t c;
     int done;
     int pending;
+    size_t urb_len; /* last IN length passed to usbd_setup_bulk/interrupt; 0 = not set up */
+    int in_cb;   /* callbacks past unlock; pipe_close waits until 0 before destroying sync primitives */
+    int closing; /* pipe_close is waiting for in_cb == 0 */
 };
+
+#if defined(__SH4__) && !defined(CP_USBDI_H)
+#include <sys/mman.h>
+#define RTL_IN_ALIAS 1
+
+static void cache_invalidate(const uint8_t *p, size_t len)
+{
+    uintptr_t a = (uintptr_t)p & ~(uintptr_t)(OC_LINE - 1), end = (uintptr_t)p + len;
+    for (; a < end; a += OC_LINE)
+        __asm__ __volatile__("ocbi @%0" : : "r"(a) : "memory");
+}
+
+/* A cached mapping of the physical memory under buf .. buf + size, or NULL with the reason in why.
+ * Only read (never written through this view) after ocbi invalidation, so no dirty line can ever be
+ * written back over DMA and no SH-4A cache synonym arises. */
+static const uint8_t *map_view(uint8_t *buf, size_t size, struct rtl_pipe *p, char *why, size_t wsize)
+{
+    off64_t phys;
+    size_t contig = 0, page = 4096, delta, len;
+    void *m;
+    if (mem_offset64(buf, NOFD, size, &phys, &contig) != 0) {
+        snprintf(why, wsize, "mem_offset64: %s", strerror(errno));
+        return NULL;
+    }
+    if (contig < size) {
+        snprintf(why, wsize, "only %lu of %lu bytes physically contiguous", (unsigned long)contig,
+                 (unsigned long)size);
+        return NULL;
+    }
+    delta = (size_t)(phys & (off64_t)(page - 1));
+    len = (delta + size + page - 1) & ~(page - 1);
+    m = mmap64(NULL, len, PROT_READ | PROT_WRITE, MAP_PHYS | MAP_SHARED, NOFD, phys - (off64_t)delta);
+    if (m == MAP_FAILED) {
+        snprintf(why, wsize, "mmap of physical 0x%llx: %s", (unsigned long long)phys, strerror(errno));
+        return NULL;
+    }
+    p->map = m;
+    p->map_len = len;
+    return (const uint8_t *)m + delta;
+}
+
+static void unmap_view(struct rtl_pipe *p)
+{
+    munmap(p->map, p->map_len);
+}
+#elif defined(CP_RTL_IN_TEST_VIEW)
+/* A host test defines these so the view's bookkeeping (lines, pointers, frees) runs on the host. */
+#define RTL_IN_ALIAS 1
+static void cache_invalidate(const uint8_t *p, size_t len);
+static const uint8_t *map_view(uint8_t *buf, size_t size, struct rtl_pipe *p, char *why, size_t wsize);
+static void unmap_view(struct rtl_pipe *p);
+#else
+#define RTL_IN_ALIAS 0
+static void cache_invalidate(const uint8_t *p, size_t len)
+{
+    (void)p;
+    (void)len;
+}
+#endif
 
 static void pipe_cb(struct usbd_urb *urb, struct usbd_pipe *pipe, void *handle)
 {
     struct rtl_pipe *p = handle;
     (void)urb;
     (void)pipe;
+    /* Unlock before signaling so the higher-priority waiter acquires p->m immediately without
+     * blocking on the held mutex or triggering a priority-inheritance hand-off; in_cb keeps
+     * pipe_close from destroying p->c/p->m while this callback is still running. */
     pthread_mutex_lock(&p->m);
+    p->in_cb++;
     p->done = 1;
-    pthread_cond_broadcast(&p->c);
+    pthread_mutex_unlock(&p->m);
+    pthread_cond_signal(&p->c);
+    pthread_mutex_lock(&p->m);
+    if (--p->in_cb == 0 && p->closing)
+        pthread_cond_broadcast(&p->c);
     pthread_mutex_unlock(&p->m);
 }
 
@@ -232,18 +313,19 @@ static int pipe_wait(struct rtl_pipe *p, int ms)
 }
 
 static struct rtl_pipe *pipe_open(struct usbd_device *dev, usbd_descriptors_t *epd, int is_intr,
-                                  size_t buf_sz)
+                                  size_t buf_sz, int want_cached)
 {
     struct rtl_pipe *p = calloc(1, sizeof(*p));
     pthread_condattr_t ca;
+    size_t alloc_sz = want_cached ? buf_sz + OC_LINE : buf_sz;
     if (!p)
         return NULL;
     p->mps = epd->endpoint.wMaxPacketSize ? epd->endpoint.wMaxPacketSize : 512;
     p->is_intr = is_intr;
     if (usbd_open_pipe(dev, epd, &p->pipe) != EOK || !(p->urb = usbd_alloc_urb(NULL)) ||
-        !(p->buf = usbd_alloc(buf_sz))) {
-        if (p->buf)
-            usbd_free(p->buf);
+        !(p->mem = usbd_alloc(alloc_sz))) {
+        if (p->mem)
+            usbd_free(p->mem);
         if (p->urb)
             usbd_free_urb(p->urb);
         if (p->pipe)
@@ -251,8 +333,35 @@ static struct rtl_pipe *pipe_open(struct usbd_device *dev, usbd_descriptors_t *e
         free(p);
         return NULL;
     }
+    if (want_cached) {
+        /* One cache line extra: usbd_alloc returns page + 8, so align up to the first whole line inside. */
+        p->buf = (uint8_t *)(((uintptr_t)p->mem + OC_LINE - 1) & ~(uintptr_t)(OC_LINE - 1));
+    } else {
+        p->buf = p->mem;
+    }
+    p->view = p->buf;
     p->size = buf_sz;
     p->ep_addr = epd->endpoint.bEndpointAddress;
+    if (want_cached) {
+        char why[96] = "not an SH4 build";
+#if RTL_IN_ALIAS
+        if (((uintptr_t)p->buf | buf_sz) & (OC_LINE - 1)) {
+            snprintf(why, sizeof(why), "buffer %p + %lu not on %d-byte cache lines", (void *)p->buf,
+                     (unsigned long)buf_sz, OC_LINE);
+        } else {
+            const uint8_t *v = map_view(p->buf, buf_sz, p, why, sizeof(why));
+            if (v) {
+                p->view = v;
+                p->cached = 1;
+            }
+        }
+#endif
+        if (p->cached)
+            LOGI(TAG, "wlan in: %lu bytes at %p (usbd_alloc + %u), read through cached view",
+                 (unsigned long)buf_sz, (void *)p->buf, (unsigned)(p->buf - p->mem));
+        else
+            LOGE(TAG, "wlan in: no cached view of libusbdi's buffer (%s): reading uncached", why);
+    }
     pthread_mutex_init(&p->xfer, NULL);
     pthread_condattr_init(&ca);
     pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
@@ -273,9 +382,18 @@ static void pipe_close(struct rtl_pipe *p)
             return;
         }
     }
+    pthread_mutex_lock(&p->m);
+    p->closing = 1;
+    while (p->in_cb > 0)
+        pthread_cond_wait(&p->c, &p->m);
+    pthread_mutex_unlock(&p->m);
     usbd_close_pipe(p->pipe);
     usbd_free_urb(p->urb);
-    usbd_free(p->buf);
+#if RTL_IN_ALIAS
+    if (p->map)
+        unmap_view(p);
+#endif
+    usbd_free(p->mem);
     pthread_cond_destroy(&p->c);
     pthread_mutex_destroy(&p->m);
     pthread_mutex_destroy(&p->xfer);
@@ -337,7 +455,7 @@ static int pipe_out(struct rtl_pipe *p, const uint8_t *data, size_t len, int zlp
     return rc;
 }
 
-static int pipe_in(struct rtl_pipe *p, uint8_t *out, size_t cap, int timeout_ms)
+static int pipe_in_view(struct rtl_pipe *p, const uint8_t **data, size_t cap, int timeout_ms)
 {
     if (!p || g_open_gone)
         return -1;
@@ -346,12 +464,20 @@ static int pipe_in(struct rtl_pipe *p, uint8_t *out, size_t cap, int timeout_ms)
         pthread_mutex_lock(&p->m);
         p->done = 0;
         pthread_mutex_unlock(&p->m);
-        if (p->is_intr)
-            usbd_setup_interrupt(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, (_uint32)req);
-        else
-            usbd_setup_bulk(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, (_uint32)req);
-        if (usbd_io(p->urb, p->pipe, pipe_cb, p, USBD_TIME_INFINITY) != EOK)
+        /* On QNX libusbdi, usbd_setup_bulk calls usbd_mphys -> libc mphys (MsgSendnc to procnto)
+         * for buffers larger than the 8 KB memchunk pool. usbd_io and completion preserve the
+         * setup fields, so configure the URB once per transfer length rather than per transfer. */
+        if (p->urb_len != req) {
+            if (p->is_intr)
+                usbd_setup_interrupt(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, (_uint32)req);
+            else
+                usbd_setup_bulk(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, (_uint32)req);
+            p->urb_len = req;
+        }
+        if (usbd_io(p->urb, p->pipe, pipe_cb, p, USBD_TIME_INFINITY) != EOK) {
+            p->urb_len = 0;
             return -1;
+        }
         p->pending = 1;
     }
     if (!pipe_wait(p, timeout_ms > 0 ? timeout_ms : 1))
@@ -363,9 +489,23 @@ static int pipe_in(struct rtl_pipe *p, uint8_t *out, size_t cap, int timeout_ms)
         return -1;
     if (got > cap)
         got = cap;
-    if (got)
-        memcpy(out, p->buf, got);
+    if (got && p->cached) {
+        size_t inv = ((size_t)got + OC_LINE - 1u) & ~(size_t)(OC_LINE - 1u);
+        if (inv > p->size)
+            inv = p->size;
+        cache_invalidate(p->view, inv);
+    }
+    *data = p->view;
     return (int)got;
+}
+
+static int pipe_in(struct rtl_pipe *p, uint8_t *out, size_t cap, int timeout_ms)
+{
+    const uint8_t *view = NULL;
+    int got = pipe_in_view(p, &view, cap, timeout_ms);
+    if (got > 0)
+        memcpy(out, view, (size_t)got);
+    return got;
 }
 
 static int ctl_xfer(struct usbd_pipe *ctl, pthread_mutex_t *lk, uint8_t rtype, uint8_t req,
@@ -429,9 +569,9 @@ static void eject_cdrom(const usbd_device_instance_t *inst)
             if ((d->endpoint.bmAttributes & 3) != USB_ATTRIB_BULK)
                 continue;
             if ((d->endpoint.bEndpointAddress & USB_ENDPOINT_IN) && !in)
-                in = pipe_open(dev, d, 0, 64);
+                in = pipe_open(dev, d, 0, 64, 0);
             else if (!(d->endpoint.bEndpointAddress & USB_ENDPOINT_IN) && !out)
-                out = pipe_open(dev, d, 0, 64);
+                out = pipe_open(dev, d, 0, 64, 0);
         }
     }
     if (in && out) {
@@ -509,6 +649,12 @@ static int qnx_wlan_in(struct rtl_usb *u, uint8_t *buf, size_t cap, int timeout_
 {
     struct cp_rtl_qnx *r = (struct cp_rtl_qnx *)u;
     return pipe_in(r->wlan_in, buf, cap, timeout_ms);
+}
+
+static int qnx_wlan_in_view(struct rtl_usb *u, const uint8_t **data, size_t cap, int timeout_ms)
+{
+    struct cp_rtl_qnx *r = (struct cp_rtl_qnx *)u;
+    return pipe_in_view(r->wlan_in, data, cap, timeout_ms);
 }
 
 static int qnx_bt_cmd(struct bt_hci_usb *u, const uint8_t *cmd, size_t len)
@@ -599,6 +745,11 @@ int cp_rtl_qnx_present(void)
     return found;
 }
 
+int cp_rtl_qnx_gone(void)
+{
+    return g_open_gone;
+}
+
 int cp_rtl_qnx_probe(int wait_ms)
 {
     if (cp_rtl_qnx_present())
@@ -616,6 +767,44 @@ int cp_rtl_qnx_probe(int wait_ms)
     return found;
 }
 
+/* io-usb gives an interface to one attach at a time; another one gets EBUSY. The CIC's own vdev-medialaunch attaches
+ * each interface of a new device in turn, about 2 s apart, after a boot or a plug-in, and lets it go again (a slog line
+ * "Insertion Callback Device[0xc820] ... Instance[N]" for each; when we hold one it logs "Unable to attach ...
+ * Resource busy" 10 times and goes on without it). An open that comes at that moment gets EBUSY for an interface it can have a moment
+ * later, so EBUSY is waited out, up to the open's deadline. Any other error ends it at once. */
+#define ATTACH_RETRY_MS 250
+
+static int attach_wait(usbd_device_instance_t *in, const char *what, int64_t deadline_ms, int (*cancelled)(void),
+                       struct usbd_device **dev)
+{
+    int64_t t0 = now_ms();
+    int rc, tries = 0;
+    for (;;) {
+        *dev = NULL;
+        pthread_mutex_lock(&g_conn_lock);
+        rc = g_conn ? usbd_attach(g_conn, in, 0, dev) : ESRCH;
+        pthread_mutex_unlock(&g_conn_lock);
+        tries++;
+        if (rc == EOK && *dev) {
+            if (tries > 1)
+                LOGI(TAG, "%s if=%u attached after %lld ms busy (%d tries)", what, (unsigned)in->iface,
+                     (long long)(now_ms() - t0), tries);
+            return EOK;
+        }
+        if (rc == EOK)
+            rc = ENODEV; /* no device given back: not seen, but not a success */
+        if (rc != EBUSY || now_ms() + ATTACH_RETRY_MS >= deadline_ms || (cancelled && cancelled()))
+            break;
+        if (tries == 1)
+            LOGI(TAG, "%s if=%u is busy (another io-usb client has it): trying again until it is free", what,
+                 (unsigned)in->iface);
+        sleep_ms(ATTACH_RETRY_MS);
+    }
+    LOGE(TAG, "usbd_attach %s if=%u: %s (%d), %d tries in %lld ms", what, (unsigned)in->iface, strerror(rc), rc,
+         tries, (long long)(now_ms() - t0));
+    return rc;
+}
+
 struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
                                    struct rtl_usb **wlan_out, struct bt_hci_usb **bt_out)
 {
@@ -629,6 +818,15 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
         *bt_out = NULL;
     if (conn_get() != 0)
         return NULL;
+
+    /* A prior session whose dongle was yanked leaves g_open_gone set (on_remove). eject_cdrom's pipe I/O
+     * short-circuits while it is set, so on a fresh open the CD-ROM is never ejected, the dongle stays in
+     * mass-storage mode, and wireless CarPlay stays broken until HmiMain restarts. Clear the open-device
+     * state here, before the eject/device-wait loop, instead of only after a successful open. */
+    pthread_mutex_lock(&g_mx);
+    g_open_gone = 0;
+    g_has_open = 0;
+    pthread_mutex_unlock(&g_mx);
 
     while (now_ms() < deadline_ms && !(cancelled && cancelled())) {
         has_wlan = has_bt = has_cdrom = 0;
@@ -683,20 +881,22 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
     g_open_dev = wlan_in;
     g_has_open = 1;
 
-    /* Attach WLAN interface */
-    pthread_mutex_lock(&g_conn_lock);
-    int rc = g_conn ? usbd_attach(g_conn, &wlan_in, 0, &r->wlan_dev) : ESRCH;
-    pthread_mutex_unlock(&g_conn_lock);
-    if (rc != EOK || !r->wlan_dev)
+    const char *why = NULL; /* the step that failed, logged at fail (an attach error is logged by attach_wait) */
+    int rc = attach_wait(&wlan_in, "WLAN", deadline_ms, cancelled, &r->wlan_dev);
+    if (rc != EOK)
         goto fail;
 
     struct usbd_desc_node *dnode = NULL, *inode = NULL, *enode = NULL;
     usbd_device_descriptor_t *dd = usbd_device_descriptor(r->wlan_dev, &dnode);
-    if (!dd || usbd_open_pipe(r->wlan_dev, (usbd_descriptors_t *)dd, &r->wlan_ctl) != EOK)
+    if (!dd || usbd_open_pipe(r->wlan_dev, (usbd_descriptors_t *)dd, &r->wlan_ctl) != EOK) {
+        why = dd ? "its control pipe did not open" : "no device descriptor";
         goto fail;
+    }
     if (!usbd_interface_descriptor(r->wlan_dev, (_uint8)wlan_in.config, (_uint8)wlan_in.iface, 0,
-                                   &inode))
+                                   &inode)) {
+        why = "no interface descriptor";
         goto fail;
+    }
     usbd_descriptors_t *ed;
     for (int i = 0; (ed = usbd_parse_descriptors(r->wlan_dev, inode, USB_DESC_ENDPOINT, i, &enode));
          i++) {
@@ -704,32 +904,36 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
             continue;
         if (ed->endpoint.bEndpointAddress & USB_ENDPOINT_IN) {
             if (!r->wlan_in)
-                r->wlan_in = pipe_open(r->wlan_dev, ed, 0, RTL_USB_MAX_BULK_SZ);
+                r->wlan_in = pipe_open(r->wlan_dev, ed, 0, RTL_USB_MAX_BULK_SZ, 1);
         } else if (r->wlan.num_out_eps < RTL_USB_MAX_OUT_EPS) {
             /* The queues are mapped by the endpoint's position: one that does not open is a failure, not a gap. */
             if (!(r->wlan_out[r->wlan.num_out_eps++] =
-                      pipe_open(r->wlan_dev, ed, 0, RTL_USB_MAX_BULK_SZ))) {
+                      pipe_open(r->wlan_dev, ed, 0, RTL_USB_OUT_BUF_SZ, 0))) {
                 LOGE(TAG, "bulk OUT endpoint 0x%02x did not open",
                      (unsigned)ed->endpoint.bEndpointAddress);
                 goto fail;
             }
         }
     }
-    if (!r->wlan_in || r->wlan.num_out_eps < 1)
+    if (!r->wlan_in || r->wlan.num_out_eps < 1) {
+        why = r->wlan_in ? "no bulk OUT endpoint" : "its bulk IN pipe did not open";
         goto fail;
+    }
 
     r->wlan.reg_read = qnx_reg_read;
     r->wlan.reg_write = qnx_reg_write;
     r->wlan.bulk_out = qnx_wlan_out;
     r->wlan.bulk_in = qnx_wlan_in;
+    /* Only expose zero-copy bulk_in_view when the cached alias succeeded; if we fell back to
+     * uncached libusbdi memory, one sequential memcpy into cached memory via bulk_in is faster
+     * than parsing descriptors, headers, and payloads directly from uncached RAM. */
+    r->wlan.bulk_in_view = r->wlan_in->cached ? qnx_wlan_in_view : NULL;
     r->wlan.close = noop_wlan_close;
 
     /* Attach BT HCI interface (Interface 0) if present */
     if (has_bt) {
-        pthread_mutex_lock(&g_conn_lock);
-        rc = g_conn ? usbd_attach(g_conn, &bt_in, 0, &r->bt_dev) : ESRCH;
-        pthread_mutex_unlock(&g_conn_lock);
-        if (rc == EOK && r->bt_dev) {
+        rc = attach_wait(&bt_in, "Bluetooth", deadline_ms, cancelled, &r->bt_dev);
+        if (rc == EOK) {
             dd = usbd_device_descriptor(r->bt_dev, &dnode);
             if (dd && usbd_open_pipe(r->bt_dev, (usbd_descriptors_t *)dd, &r->bt_ctl) == EOK &&
                 usbd_interface_descriptor(r->bt_dev, (_uint8)bt_in.config, (_uint8)bt_in.iface, 0,
@@ -740,11 +944,11 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
                     uint8_t attr = ed->endpoint.bmAttributes & 3;
                     int dir_in = (ed->endpoint.bEndpointAddress & USB_ENDPOINT_IN) != 0;
                     if (attr == USB_ATTRIB_INTERRUPT && dir_in && !r->bt_evt)
-                        r->bt_evt = pipe_open(r->bt_dev, ed, 1, 264);
+                        r->bt_evt = pipe_open(r->bt_dev, ed, 1, 264, 0);
                     else if (attr == USB_ATTRIB_BULK && dir_in && !r->bt_acl_in)
-                        r->bt_acl_in = pipe_open(r->bt_dev, ed, 0, 1040);
+                        r->bt_acl_in = pipe_open(r->bt_dev, ed, 0, 1040, 0);
                     else if (attr == USB_ATTRIB_BULK && !dir_in && !r->bt_acl_out)
-                        r->bt_acl_out = pipe_open(r->bt_dev, ed, 0, 1040);
+                        r->bt_acl_out = pipe_open(r->bt_dev, ed, 0, 1040, 0);
                 }
             }
             if (r->bt_evt && r->bt_acl_in && r->bt_acl_out) {
@@ -771,6 +975,9 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
     return r;
 
 fail:
+    if (why)
+        LOGE(TAG, "RTL8821CU %04x:%04x WLAN if=%u did not open: %s", (unsigned)wlan_in.ident.vendor,
+             (unsigned)wlan_in.ident.device, (unsigned)wlan_in.iface, why);
     cp_rtl_qnx_close(r);
     return NULL;
 }
@@ -811,6 +1018,7 @@ int cp_rtl_qnx_watch_start(void (*arrived)(void *user), void *user)
 }
 void cp_rtl_qnx_watch_stop(void) {}
 int cp_rtl_qnx_present(void) { return 0; }
+int cp_rtl_qnx_gone(void) { return 0; }
 int cp_rtl_qnx_probe(int wait_ms)
 {
     (void)wait_ms;

@@ -164,6 +164,11 @@ void l1_set_width(unsigned w);
 /* HmiMain's show lists on display 0 so far (through the hook; the plugin's own, by dlsym, are not counted). The
  * plugin re-shows its list only when this count changes, since blindly re-showing blanks L1 each time. */
 unsigned long l1_hmi_shows(void);
+/* Plugin, before l1_take: its list over L1 is kept (cid of its menu layer; 0 off, as after l1_handback). While L1 is
+ * ours, HmiMain's lists on display 0 without cid 28 are then not shown at all: each one garbled the picture for a frame
+ * or two until the re-assert (seen in the car with the menu layer over L1), and the plugin's own list is the one HmiMain's
+ * would be replaced with anyway. Not counted by l1_hmi_shows. */
+void l1_keep_list(int cid);
 /* Flip thread: picture in surface idx (0..L1_NSURF-1) is the new front (re-assert with it while taken), its ycc
  * word (with CPR_YCC_W, the picture's width: L1's window, written in the same update as the surface). 0: done, and
  * the surface that was on screen before is off it (applied at a vsync, or L1 is not on screen): the DSP may be told

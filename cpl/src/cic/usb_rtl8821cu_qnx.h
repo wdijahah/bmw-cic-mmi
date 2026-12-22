@@ -25,6 +25,8 @@ void cp_rtl_qnx_watch_stop(void);
 
 /* 1 if an RTL8821CU dongle (or 0bda:1a2b CD-ROM) is currently attached. */
 int cp_rtl_qnx_present(void);
+/* 1 if io-usb reported the opened dongle removed (unplugged) since it was opened: every transfer to it fails at once. */
+int cp_rtl_qnx_gone(void);
 /* Probes io-usb for up to wait_ms (useful when Auto-open watch is not active). */
 int cp_rtl_qnx_probe(int wait_ms);
 

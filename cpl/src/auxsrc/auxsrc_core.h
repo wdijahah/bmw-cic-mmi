@@ -498,11 +498,13 @@ static const unsigned char ax_nosvs_body[60] = {
 static const unsigned char ax_nosvs_c1[4] = {0x38, 0x75, 0x09, 0x00};
 static const unsigned char ax_nosvs_c2[4] = {0x79, 0xb0, 0x00, 0x00};
 static const char ax_nosvs_path[] = "/mnt/persistency/00170001.swt";
-static const char ax_nosvs_fake[] = "/mnt/persistency/00190001.swt";
+/* The file isSpeechActivatedBySwt() is pointed at when nosvs.on names none */
+#define AX_NOSVS_DEFAULT_NAME "/mnt/persistency/00190001.swt"
+static const char ax_nosvs_fake[] = AX_NOSVS_DEFAULT_NAME;
 
 static int ax_nosvs_str_eq(const ax_io *io, u32 str_ptr, const char *want,
                            u32 n) {
-  unsigned char s[32];
+  unsigned char s[AX_NOSVS_TAIL];
   if (n > sizeof s)
     return 0;
   return io->rd(io->ctx, str_ptr, s, n) == (int)n && !memcmp(s, want, n);
@@ -521,9 +523,11 @@ static u32 ax_nosvs_buf(u32 image_end) {
 }
 
 /* Returns 1 if b (AX_NOSVS_LEN bytes) is isSpeechActivatedBySwt() with original
- * pointer, 2 if already pointing at buf_addr holding ax_nosvs_fake, 0 else. */
+ * pointer, 2 if already pointing at buf_addr holding target (tn bytes with its
+ * NUL), 0 else. */
 static int ax_nosvs_match(const ax_io *io, const unsigned char *b, u32 buf_addr,
-                          u32 *slot_out, u32 *ptr_out) {
+                          const char *target, u32 tn, u32 *slot_out,
+                          u32 *ptr_out) {
   unsigned char sp[4];
   u32 slot, str_ptr;
   if (memcmp(b, ax_nosvs_orig, 4) ||
@@ -539,26 +543,27 @@ static int ax_nosvs_match(const ax_io *io, const unsigned char *b, u32 buf_addr,
   *ptr_out = str_ptr;
   if (ax_nosvs_str_eq(io, str_ptr, ax_nosvs_path, (u32)sizeof ax_nosvs_path))
     return 1;
-  if (str_ptr == buf_addr &&
-      ax_nosvs_str_eq(io, str_ptr, ax_nosvs_fake, (u32)sizeof ax_nosvs_fake))
+  if (str_ptr == buf_addr && ax_nosvs_str_eq(io, str_ptr, target, tn))
     return 2;
   return 0;
 }
 
 static int ax_nosvs_check(const ax_io *io, u32 addr, u32 buf_addr,
-                          u32 *slot_out, u32 *ptr_out) {
+                          const char *target, u32 tn, u32 *slot_out,
+                          u32 *ptr_out) {
   unsigned char b[AX_NOSVS_LEN];
   if (io->rd(io->ctx, addr, b, sizeof b) != (int)sizeof b)
     return 0;
-  return ax_nosvs_match(io, b, buf_addr, slot_out, ptr_out);
+  return ax_nosvs_match(io, b, buf_addr, target, tn, slot_out, ptr_out);
 }
 
 /* Fallback scan of Second's executable PT_LOAD [from, from + size) for
  * isSpeechActivatedBySwt() on CIC builds not in ax_nosvs_addrs[]. Returns 1 if
  * found unpatched (*slot -> ax_nosvs_path), 2 if already patched (*slot ==
- * buf_addr -> ax_nosvs_fake), 0 if not found. */
+ * buf_addr -> target), 0 if not found. */
 static int ax_nosvs_scan(const ax_io *io, u32 from, u32 size, u32 buf_addr,
-                         u32 *addr_out, u32 *slot_out, u32 *ptr_out) {
+                         const char *target, u32 tn, u32 *addr_out,
+                         u32 *slot_out, u32 *ptr_out) {
   unsigned char chunk[AX_NOSVS_CHUNK];
   u32 a, end, budget = 0;
   if (from & 3u) {
@@ -590,7 +595,7 @@ static int ax_nosvs_scan(const ax_io *io, u32 from, u32 size, u32 buf_addr,
         if (b[0] != ax_nosvs_orig[0] || b[1] != ax_nosvs_orig[1] ||
             b[2] != ax_nosvs_orig[2] || b[3] != ax_nosvs_orig[3])
           continue;
-        st = ax_nosvs_match(io, b, buf_addr, slot_out, ptr_out);
+        st = ax_nosvs_match(io, b, buf_addr, target, tn, slot_out, ptr_out);
         if (st) {
           *addr_out = a + off;
           return st;
@@ -617,14 +622,28 @@ static int ax_nosvs_scan(const ax_io *io, u32 from, u32 size, u32 buf_addr,
   return 0;
 }
 
-static int ax_nosvs(const ax_io *io, u32 base) {
+/* Points isSpeechActivatedBySwt()'s marker path at target, a file that exists
+ * (the installer writes the first file of the persistency directory into
+ * nosvs.on); null or empty: ax_nosvs_fake. A target that is not an absolute
+ * path shorter than AX_NOSVS_TAIL is refused (AX_USAGE), nothing written. */
+static int ax_nosvs(const ax_io *io, u32 base, const char *target) {
   unsigned i;
-  u32 text_va = 0, text_sz = 0;
-  u32 image_end = ax_elf_info(io, base, &text_va, &text_sz);
-  u32 buf = ax_nosvs_buf(image_end);
+  u32 text_va = 0, text_sz = 0, image_end, buf, tn;
   u32 addr = 0, slot = 0, str_ptr = 0, k;
-  unsigned char cur[sizeof ax_nosvs_fake], w[4], rb[4];
+  unsigned char cur[AX_NOSVS_TAIL], w[4], rb[4];
   int st = 0;
+  if (!target || !*target)
+    target = ax_nosvs_fake;
+  for (tn = 0; tn <= (u32)AX_NOSVS_TAIL && target[tn]; ++tn)
+    ;
+  ++tn; /* with its NUL */
+  if (target[0] != '/' || tn > (u32)AX_NOSVS_TAIL) {
+    io->say(io->ctx, "nosvs: target not a path under 64 bytes: first, length",
+            (u32)(unsigned char)target[0], tn);
+    return AX_USAGE;
+  }
+  image_end = ax_elf_info(io, base, &text_va, &text_sz);
+  buf = ax_nosvs_buf(image_end);
   if (!buf) {
     io->say(io->ctx, "nosvs: no free .bss tail space: base, image_end", base,
             image_end);
@@ -632,12 +651,13 @@ static int ax_nosvs(const ax_io *io, u32 base) {
   }
   for (i = 0; i < sizeof ax_nosvs_addrs / sizeof ax_nosvs_addrs[0]; ++i) {
     addr = ax_nosvs_addrs[i];
-    st = ax_nosvs_check(io, addr, buf, &slot, &str_ptr);
+    st = ax_nosvs_check(io, addr, buf, target, tn, &slot, &str_ptr);
     if (st)
       break;
   }
   if (!st && text_sz >= (u32)AX_NOSVS_LEN) {
-    st = ax_nosvs_scan(io, text_va, text_sz, buf, &addr, &slot, &str_ptr);
+    st = ax_nosvs_scan(io, text_va, text_sz, buf, target, tn, &addr, &slot,
+                       &str_ptr);
     if (st)
       io->say(io->ctx, "nosvs: scanned .text, found: fn, slot", addr, slot);
     else
@@ -652,20 +672,19 @@ static int ax_nosvs(const ax_io *io, u32 base) {
     io->say(io->ctx, "nosvs: already patched: slot, ptr", slot, str_ptr);
     return AX_OK;
   }
-  if (io->rd(io->ctx, buf, cur, (u32)sizeof cur) != (int)sizeof cur) {
+  if (io->rd(io->ctx, buf, cur, tn) != (int)tn) {
     io->say(io->ctx, "nosvs: cannot read .bss tail at", buf, 0);
     return AX_WRITE;
   }
-  for (k = 0; k < sizeof cur; ++k)
+  for (k = 0; k < tn; ++k)
     if (cur[k] != 0)
       break;
-  if (k < sizeof cur && memcmp(cur, ax_nosvs_fake, sizeof ax_nosvs_fake)) {
+  if (k < tn && memcmp(cur, target, tn)) {
     io->say(io->ctx, "nosvs: .bss tail not zero at, byte", buf, k);
     return AX_CHANGED;
   }
-  if (io->wr(io->ctx, buf, ax_nosvs_fake, (u32)sizeof ax_nosvs_fake) !=
-          (int)sizeof ax_nosvs_fake ||
-      !ax_nosvs_str_eq(io, buf, ax_nosvs_fake, (u32)sizeof ax_nosvs_fake)) {
+  if (io->wr(io->ctx, buf, target, tn) != (int)tn ||
+      !ax_nosvs_str_eq(io, buf, target, tn)) {
     io->say(io->ctx, "nosvs: string write failed at", buf, 0);
     return AX_WRITE;
   }

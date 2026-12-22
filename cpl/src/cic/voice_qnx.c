@@ -843,7 +843,11 @@ struct vq_out {
 };
 
 static struct {
-    pthread_mutex_t lock;          /* streams and their rings, mic parameters */
+    pthread_mutex_t lock;          /* streams and their rings, mic parameters, wake_seq/waiters */
+    pthread_cond_t cond;           /* wakes idle play_main / cap_main threads (CLOCK_MONOTONIC) */
+    pthread_once_t cond_once;
+    unsigned wake_seq;
+    int waiters;
     struct voice_stream *streams;
     int started;
     volatile int run;
@@ -854,7 +858,45 @@ static struct {
     int mic_gen, mic_codec, mic_rate, mic_channels, mic_telephony;
     voice_mic_sink mic_sink;
 } g_v = {.lock = PTHREAD_MUTEX_INITIALIZER,
+         .cond_once = PTHREAD_ONCE_INIT,
          .out = {{VQ_OUT_SDS, VQ_SDS_DEV, "FABSDS", "0x31"}, {VQ_OUT_NAV, VQ_NAV_DEV, "FABNavi", "0x58"}}};
+
+static void voice_cond_init(void)
+{
+    pthread_condattr_t ca;
+    pthread_condattr_init(&ca);
+    pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+    pthread_cond_init(&g_v.cond, &ca);
+    pthread_condattr_destroy(&ca);
+}
+
+/* g_v.lock held. Signals only when at least one voice thread is parked in voice_wait_until(). */
+static void voice_wake_locked(void)
+{
+    g_v.wake_seq++;
+    if (g_v.waiters > 0)
+        pthread_cond_broadcast(&g_v.cond);
+}
+
+/* Parks until g_v.wake_seq changes from seq, g_v.run clears, or deadline_us (CLOCK_MONOTONIC; 0 = no limit). */
+static void voice_wait_until(unsigned seq, uint64_t deadline_us)
+{
+    pthread_once(&g_v.cond_once, voice_cond_init);
+    pthread_mutex_lock(&g_v.lock);
+    if (g_v.run && g_v.wake_seq == seq) {
+        g_v.waiters++;
+        if (deadline_us == 0) {
+            pthread_cond_wait(&g_v.cond, &g_v.lock);
+        } else {
+            struct timespec ts;
+            ts.tv_sec = (time_t)(deadline_us / 1000000u);
+            ts.tv_nsec = (long)(deadline_us % 1000000u) * 1000L;
+            pthread_cond_timedwait(&g_v.cond, &g_v.lock, &ts);
+        }
+        g_v.waiters--;
+    }
+    pthread_mutex_unlock(&g_v.lock);
+}
 
 static void stream_free(struct voice_stream *s)
 {
@@ -952,6 +994,7 @@ struct voice_stream *voice_stream_open(int type, const char *audio_type, int cod
     pthread_mutex_lock(&g_v.lock);
     s->next = g_v.streams;
     g_v.streams = s;
+    voice_wake_locked();
     pthread_mutex_unlock(&g_v.lock);
     LOGI(TAG, "%s: %s %d Hz %d ch -> %s under %s (16 kHz mono%s)", label, s->opus ? "Opus" : "LPCM", rate, channels,
          g_v.out[s->out].name, g_v.out[s->out].conn_name, s->telephony ? ", telephony: latency first" : "");
@@ -1004,6 +1047,7 @@ static void stream_pcm(struct voice_stream *s, int n)
         if (!loud && s->quiet < PAUSE_SAMPLES)
             s->quiet += (unsigned)n;
         s->last_enq_us = now;
+        voice_wake_locked();
     } else {
         s->silent++;
     }
@@ -1058,6 +1102,7 @@ void voice_stream_close(struct voice_stream *s)
     pthread_mutex_lock(&g_v.lock);
     s->closed = 1;
     queued = s->count;
+    voice_wake_locked();
     pthread_mutex_unlock(&g_v.lock);
     LOGI(TAG, "%s closed: %lu packets, %lu silent ones dropped, %u ms still queued (plays out)", s->label, s->packets,
          s->silent, queued * 1000u / VQ_RATE);
@@ -1067,7 +1112,10 @@ void voice_stream_close(struct voice_stream *s)
 
 void voice_connection(int on)
 {
+    pthread_mutex_lock(&g_v.lock);
     g_v.out[VQ_OUT_SDS].conn = on != 0;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
 }
 
 int voice_busy(void)
@@ -1077,7 +1125,10 @@ int voice_busy(void)
 
 void voice_nav_connection(int on)
 {
+    pthread_mutex_lock(&g_v.lock);
     g_v.out[VQ_OUT_NAV].conn = on != 0;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
 }
 
 int voice_nav_busy(void)
@@ -1087,7 +1138,10 @@ int voice_nav_busy(void)
 
 void voice_capture_want(int on)
 {
+    pthread_mutex_lock(&g_v.lock);
     g_v.capture_want = on != 0;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
 }
 
 static const char *codec_str(int codec)
@@ -1104,15 +1158,19 @@ void voice_mic_open(int codec, int rate, int channels, int telephony, voice_mic_
     g_v.mic_rate = rate;
     g_v.mic_channels = channels;
     g_v.mic_sink = sink;
-    pthread_mutex_unlock(&g_v.lock);
     g_v.mic_open = 1;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
     LOGI(TAG, "microphone opened by the phone: %s %d Hz %d ch%s", codec_str(codec), rate, channels,
          telephony ? " (a call)" : "");
 }
 
 void voice_mic_close(void)
 {
+    pthread_mutex_lock(&g_v.lock);
     g_v.mic_open = 0;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
     LOGI(TAG, "microphone closed by the phone");
 }
 
@@ -1139,7 +1197,7 @@ static void survey_locked(const struct vq_out *o, uint64_t now, int conn, struct
             pp = &s->next;
             continue;
         }
-        if (!conn && s->count && now - s->last_enq_us > WAIT_MAX_MS * 1000u) {
+        if (!conn && s->count && now > s->last_enq_us && now - s->last_enq_us > WAIT_MAX_MS * 1000u) {
             s->expired += s->count;
             ring_drop(s, s->count);
         }
@@ -1151,12 +1209,14 @@ static void survey_locked(const struct vq_out *o, uint64_t now, int conn, struct
         }
         if (s->count > sv->avail)
             sv->avail = s->count;
-        if (!s->closed && s->last_enq_us && now - s->last_enq_us < INPUT_IDLE_MS * 1000u)
+        if (!s->closed && s->last_enq_us &&
+            (now <= s->last_enq_us || now - s->last_enq_us < INPUT_IDLE_MS * 1000u))
             sv->idle = 0;
         if (!s->closed && s->telephony)
             sv->call = 1;
         if (s->count ||
-            (!s->closed && s->last_sound_us && now - s->last_sound_us < BUSY_HOLD_MS * 1000u))
+            (!s->closed && s->last_sound_us &&
+             (now <= s->last_sound_us || now - s->last_sound_us < BUSY_HOLD_MS * 1000u)))
             sv->busy = 1;
         pp = &s->next;
     }
@@ -1323,8 +1383,10 @@ static void *play_main(void *arg)
         struct voice_stream *dead = NULL, *s;
         struct survey sv;
         uint64_t now = now_us();
+        unsigned seq;
         int conn = o->conn, fill, siri;
         pthread_mutex_lock(&g_v.lock);
+        seq = g_v.wake_seq;
         survey_locked(o, now, conn, &sv, &dead);
         pthread_mutex_unlock(&g_v.lock);
         reap(dead);
@@ -1389,7 +1451,15 @@ static void *play_main(void *arg)
                     }
                 }
             }
-            sleep_ms(10);
+            {
+                uint64_t dl = 0;
+                if (sv.avail > 0 || sv.busy) {
+                    dl = now + 10000u;
+                } else if (g_v.capture_want && !held && hold_tries < HOLD_TRIES && !conn) {
+                    dl = hold_at > now ? hold_at : now + 10000u;
+                }
+                voice_wait_until(seq, dl);
+            }
             continue;
         }
 
@@ -2000,8 +2070,13 @@ static void *cap_main(void *arg)
         return NULL;
     }
     while (g_v.run) {
-        int want = g_v.capture_want || g_v.mic_open, frames = 0, live = 0, v;
+        unsigned seq;
+        int want, frames = 0, live = 0, v;
         uint64_t now = now_us(), slot = 0;
+        pthread_mutex_lock(&g_v.lock);
+        seq = g_v.wake_seq;
+        want = g_v.capture_want || g_v.mic_open;
+        pthread_mutex_unlock(&g_v.lock);
         if (prepare_at && now >= prepare_at && !g_v.mic_open && !m.active) {
             prepare_at = 0;
             if (g_aec_ops->prepare)
@@ -2043,7 +2118,7 @@ static void *cap_main(void *arg)
                     memset(peaks, 0, sizeof(peaks));
                     mic_feed(&m, mono, 0, 0, 0);   /* logs the end of the uplink */
                 }
-                sleep_ms(20);
+                voice_wait_until(seq, prepare_at);
                 continue;
             }
         }
@@ -2137,7 +2212,12 @@ static void *cap_main(void *arg)
                 memset(peaks, 0, sizeof(peaks));
                 mic_feed(&m, mono, 0, 0, 0);   /* logs the end of the uplink */
             }
-            sleep_ms(50);
+            {
+                uint64_t dl = prepare_at;
+                if (want && retry_at && (!dl || retry_at < dl))
+                    dl = retry_at;
+                voice_wait_until(seq, dl);
+            }
             continue;
         }
         if (m.active && !g_v.mic_open) {
@@ -2218,7 +2298,10 @@ void voice_stop(void)
     int i;
     if (!g_v.started)
         return;
+    pthread_mutex_lock(&g_v.lock);
     g_v.run = 0;
+    voice_wake_locked();
+    pthread_mutex_unlock(&g_v.lock);
     for (i = 0; i < VQ_OUTS; i++)
         pthread_join(g_v.out[i].tid, NULL);
     pthread_join(g_v.cap_tid, NULL);

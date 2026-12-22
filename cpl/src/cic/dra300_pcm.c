@@ -207,6 +207,7 @@ struct dra300_pcm {
     /* reply wait (W mmipc_sendcommand: user+0x205 flag, +0x218 id) */
     unsigned wait_id;
     int wait_done;
+    int waiters;                              /* threads blocked in pthread_cond_timedwait(&p->cond) */
     uint8_t reply_op, reply_code, reply_info;
 
     struct dra300_pcm_stats st;
@@ -550,7 +551,8 @@ static int on_cmd_msg(void *ch, unsigned size, const uint8_t *m, void *user)
             p->reply_info = size > 0x0D ? m[0x0D] : 0;
         }
     }
-    pthread_cond_broadcast(&p->cond);
+    if (p->waiters > 0)
+        pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
     return 0;
 }
@@ -588,7 +590,8 @@ static int on_buffer_back(void *ch, const struct dra300_sg *sg, void *user)
     }
     if (!found)
         p->unknown_returns++;
-    pthread_cond_broadcast(&p->cond);
+    if (p->waiters > 0)
+        pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
     return 0;
 }
@@ -616,8 +619,8 @@ static void log_dsp_msgs(struct dra300_pcm *p)
             cp_log_hex(CP_LOG_WARN, TAG, "DSP message too short", m.b, m.size, MSG_MAX);
         } else {
             unsigned id = get_le16(m.b + 6), op = m.b[8];
-            char label[96];
-            snprintf(label, sizeof(label), "DSP %s 0x%02x op 0x%02x", cmd_name(id), id, op);
+            enum cp_log_level hex_lvl =
+                op == OP_ERROR ? CP_LOG_WARN : (id == CMD_TIMEINFO ? CP_LOG_TRACE : CP_LOG_DEBUG);
             if (op == OP_ERROR)
                 LOGW(TAG, "[%s] DSP error reply to %s (0x%02x): code 0x%02x info 0x%02x",
                      dra300_pcm_strerror(DRA300_E_DSP), cmd_name(id), id, m.size > 0x0C ? m.b[0x0C] : 0,
@@ -630,8 +633,11 @@ static void log_dsp_msgs(struct dra300_pcm *p)
                      (unsigned)get_be32(m.b + 0x14), (unsigned)get_be32(m.b + 0x1C));
             else if (!cmd_allowed(id) && id != MSG_AUDIO_OUT)
                 LOGI(TAG, "DSP message 0x%02x not expected on decoder 3's channel", id);
-            cp_log_hex(op == OP_ERROR ? CP_LOG_WARN : CP_LOG_DEBUG, TAG, label, m.b,
-                       m.size > MSG_MAX ? MSG_MAX : m.size, MSG_MAX);
+            if (CP_LOG_ON(hex_lvl)) {
+                char label[96];
+                snprintf(label, sizeof(label), "DSP %s 0x%02x op 0x%02x", cmd_name(id), id, op);
+                cp_log_hex(hex_lvl, TAG, label, m.b, m.size > MSG_MAX ? MSG_MAX : m.size, MSG_MAX);
+            }
         }
     }
     if (lost)
@@ -666,14 +672,18 @@ static int cmd_send(struct dra300_pcm *p, uint8_t buf[CMD_SIZE], int wait_ms)
         pthread_mutex_unlock(&p->lock);
         return DRA300_E_IPC;
     }
-    LOGD(TAG, "sent %s (0x%02x)", cmd_name(id), id);
+    cp_log(id == CMD_TIMEINFO ? CP_LOG_TRACE : CP_LOG_DEBUG, TAG, "sent %s (0x%02x)", cmd_name(id), id);
     if (wait_ms <= 0)
         return DRA300_OK;
-    deadline_in(&dl, wait_ms);
     pthread_mutex_lock(&p->lock);
-    while (!p->wait_done)
-        if (pthread_cond_timedwait(&p->cond, &p->lock, &dl) == ETIMEDOUT)
-            break;
+    if (!p->wait_done) {
+        deadline_in(&dl, wait_ms);
+        p->waiters++;
+        while (!p->wait_done)
+            if (pthread_cond_timedwait(&p->cond, &p->lock, &dl) == ETIMEDOUT)
+                break;
+        p->waiters--;
+    }
     if (!p->wait_done)
         r = DRA300_E_TIMEOUT;
     else if (p->reply_op == OP_ERROR)
@@ -755,9 +765,34 @@ static int wait_free(struct dra300_pcm *p, int i, const struct timespec *dl)
 {
     int free_now;
     pthread_mutex_lock(&p->lock);
-    while (p->busy[i] && dl)
-        if (pthread_cond_timedwait(&p->cond, &p->lock, dl) == ETIMEDOUT)
-            break;
+    if (p->busy[i] && dl) {
+        p->waiters++;
+        while (p->busy[i])
+            if (pthread_cond_timedwait(&p->cond, &p->lock, dl) == ETIMEDOUT)
+                break;
+        p->waiters--;
+    }
+    free_now = !p->busy[i];
+    pthread_mutex_unlock(&p->lock);
+    return free_now;
+}
+
+/* Same as wait_free, computing dl lazily only when buffer i is actually busy. */
+static int wait_free_lazy(struct dra300_pcm *p, int i, int timeout_ms, struct timespec *dl, int *dl_set)
+{
+    int free_now;
+    pthread_mutex_lock(&p->lock);
+    if (p->busy[i] && timeout_ms > 0) {
+        if (!*dl_set) {
+            deadline_in(dl, timeout_ms);
+            *dl_set = 1;
+        }
+        p->waiters++;
+        while (p->busy[i])
+            if (pthread_cond_timedwait(&p->cond, &p->lock, dl) == ETIMEDOUT)
+                break;
+        p->waiters--;
+    }
     free_now = !p->busy[i];
     pthread_mutex_unlock(&p->lock);
     return free_now;
@@ -1009,6 +1044,7 @@ int dra300_pcm_write_unit(struct dra300_pcm *p, const uint8_t *au, size_t len, i
 {
     const uint32_t padded = ((uint32_t)len + 3u) & ~3u;
     struct timespec dl;
+    int dl_set = 0, submitted = 0;
     uint8_t *dst;
     int i, r;
     if (pad_bytes)
@@ -1017,16 +1053,16 @@ int dra300_pcm_write_unit(struct dra300_pcm *p, const uint8_t *au, size_t len, i
         return DRA300_E_ARG;
     if (p->broken)
         return DRA300_E_BROKEN;
-    deadline_in(&dl, timeout_ms);
     for (;;) {
         i = p->cur;
-        if (!wait_free(p, i, timeout_ms ? &dl : NULL)) {
+        if (!wait_free_lazy(p, i, timeout_ms, &dl, &dl_set)) {
             log_dsp_msgs(p);
             return DRA300_E_TIMEOUT;
         }
         if (p->buf_size - p->fill[i] >= PACK_HDR + padded)
             break;
         r = submit(p, i);   /* no room for it: what is in the buffer goes now */
+        submitted = 1;
         if (r < 0)
             return r;
     }
@@ -1046,8 +1082,10 @@ int dra300_pcm_write_unit(struct dra300_pcm *p, const uint8_t *au, size_t len, i
         if (pad_bytes)
             *pad_bytes = n;
         r = submit(p, i);
+        submitted = 1;
     }
-    log_dsp_msgs(p);
+    if (submitted || r < 0)
+        log_dsp_msgs(p);
     return r < 0 ? r : 1;
 }
 
@@ -1056,17 +1094,16 @@ long dra300_pcm_write(struct dra300_pcm *p, const void *pcm, size_t frames, int 
     const uint8_t *src = pcm;
     size_t done = 0;
     struct timespec dl;
-    int timed_out = 0;
+    int dl_set = 0, timed_out = 0;
     if (!p || p->aac || (!pcm && frames) || timeout_ms < 0)
         return DRA300_E_ARG;
     if (p->broken)
         return DRA300_E_BROKEN;
-    deadline_in(&dl, timeout_ms);
     while (done < frames) {
         int i = p->cur, r;
         uint32_t space, n, len, padded, max_n, pos_ms;
         uint8_t *dst;
-        if (!wait_free(p, i, timeout_ms ? &dl : NULL)) {
+        if (!wait_free_lazy(p, i, timeout_ms, &dl, &dl_set)) {
             timed_out = 1;
             break;
         }

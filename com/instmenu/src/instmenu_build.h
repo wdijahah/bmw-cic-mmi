@@ -16,6 +16,7 @@ typedef struct IbaAnchor IbaAnchor;
 typedef struct IbaMarshalSig IbaMarshalSig;
 typedef struct IbaXlat IbaXlat;
 typedef struct IbaSigFix IbaSigFix;
+typedef struct IbaLayout IbaLayout;
 typedef struct IbaProfile IbaProfile;
 #include "iba_firmware.h"
 #include "iba_marshal.h"
@@ -35,12 +36,14 @@ static void im_build_sig(const IbaProfile *p, unsigned long a, const unsigned ch
         if (p->fix[i].from == a) { *want = p->fix[i].bytes; break; }
 }
 
-/* 1 if HmiMain has the fingerprint there; 0 if not, or it cannot be read (an address an unknown build does not map). */
+/* 1 if HmiMain has the fingerprint there; 0 if not, or it cannot be read (an address an unknown build does not map).
+ * A row the profile maps to 0 is a function the build does not have: nothing to check there, as the plugin does. */
 static int im_build_sig_ok(const im_io *io, const IbaProfile *p, unsigned long a, const unsigned char *bytes) {
     unsigned char got[IM_BUILD_SIG];
     const unsigned char *want;
     im_u32 at;
     im_build_sig(p, a, bytes, &at, &want);
+    if (!at) return 1;
     return io->rd(io->ctx, at, got, IM_BUILD_SIG) == IM_BUILD_SIG && !memcmp(got, want, IM_BUILD_SIG);
 }
 
@@ -56,6 +59,65 @@ static const IbaProfile *im_build_profile(const im_io *io) {
         if (ok) return pr;
     }
     return 0;
+}
+
+/* HmiMain loads plugins through this library; a build that does not need it (B1108-520-0835C) cannot load CarPlay
+ * whatever is installed: its CIC needs a software update. */
+#define IM_PLUGIN_FRAMEWORK "libAppFramework.A.so"
+
+/* 1 if the HmiMain at base can load plugins, 0 if not, an IM_ERR_* if that cannot be read. */
+static int im_build_loads_plugins(const im_io *io, im_u32 base) { return im_elf_needs(io, base, IM_PLUGIN_FRAMEWORK); }
+
+/* ---- the build's own name: "CIC_L6[_NNNN]_Release <build> Build <n> - Rev:..." in HmiMain's code or data ---- */
+
+#define IM_BUILD_NAME_MAX 120 /* a longer string is not the build's */
+#define IM_BUILD_CHUNK 0x10000u
+
+/* buf: n bytes at a, the start of a "CIC_L"; the name if it is one: printable, "_Release " soon after, 0-terminated. */
+static int im_build_name_at(const unsigned char *b, im_u32 n, char *out, unsigned outsz) {
+    im_u32 i, rel = 0;
+    for (i = 0; i < n && i < IM_BUILD_NAME_MAX; i++) {
+        if (!b[i]) break;
+        if (b[i] < 0x20 || b[i] > 0x7e) return 0;
+        if (!rel && i + 9 <= n && i < 24 && !memcmp(b + i, "_Release ", 9)) rel = 1;
+    }
+    if (!rel || i == n || i == IM_BUILD_NAME_MAX || b[i]) return 0;
+    if (i >= outsz) i = outsz - 1;
+    memcpy(out, b, i);
+    out[i] = 0;
+    return 1;
+}
+
+/* The build's name as HmiMain at base carries it, from the file-backed part of its PT_LOAD segments: IM_OK and the name
+ * in out, IM_ERR_SYMBOL if none is there, IM_ERR_READ / IM_ERR_ELF if the headers cannot be read. The name is near the
+ * end of the code or the start of the data in every build seen (0835C, 0920E, 0947B, 1019C, 1121A, 1143A): the
+ * segments are searched last first, each from its end, so a few MB are read, not all 15. */
+static int im_build_name(const im_io *io, im_u32 base, char *out, unsigned outsz) {
+    static unsigned char buf[IM_BUILD_CHUNK + IM_BUILD_NAME_MAX];
+    unsigned char ph[32];
+    im_u32 ph0, bias, i;
+    unsigned phnum;
+    int rc = im_elf_phdrs(io, base, &ph0, &phnum, &bias);
+    if (rc != IM_OK) return rc;
+    if (!outsz) return IM_ERR_SYMBOL;
+    for (i = phnum; i-- > 0;) {
+        im_u32 start, end, a;
+        if (io->rd(io->ctx, ph0 + 32 * i, ph, 32) != 32) return IM_ERR_READ;
+        if (im_le32(ph) != 1) continue;
+        start = im_le32(ph + 8) + bias;
+        end = start + im_le32(ph + 16);
+        for (a = end; a > start;) {
+            im_u32 from = a - start > IM_BUILD_CHUNK ? a - IM_BUILD_CHUNK : start, n, j;
+            /* IM_BUILD_NAME_MAX past this chunk too: a name across the edge is found whole */
+            n = (end - a < IM_BUILD_NAME_MAX ? end - a : IM_BUILD_NAME_MAX) + (a - from);
+            if (io->rd(io->ctx, from, buf, n) != (int)n) break; /* that part of the segment cannot be read */
+            for (j = 0; j < a - from && j + 5 <= n; j++)
+                if (buf[j] == 'C' && !memcmp(buf + j, "CIC_L", 5) && im_build_name_at(buf + j, n - j, out, outsz))
+                    return IM_OK;
+            a = from;
+        }
+    }
+    return IM_ERR_SYMBOL;
 }
 
 #endif

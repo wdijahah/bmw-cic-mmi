@@ -1,19 +1,18 @@
 /* Page texts in the CIC's own language.
  *
- * Where the language comes from: CPPlugin.xml declares the RHMI request model
- * 431 of type mmi.language, and CPPlugin.cpp reads it the same way it reads
- * vehicle.location (model 430). The CIC sends its language as a number;
- * cpl_lang_from_cic() turns it into one of the CPL_LANG_* columns below.
+ * Where the language comes from: CPPlugin.cpp reads which one HmiMain shows its
+ * own menus in, or asks the RHMI request model 431 of type mmi.language
+ * (CPPlugin.xml) if it cannot. Both give the same numbers; cpl_lang_from_cic()
+ * turns one into one of the CPL_LANG_* columns below.
  *
  Code and plugin.log keep using the English of cpl_messages.h; a text is
  * only swapped when it goes to the page. Two groups: the button labels and
- * the settings words (kCplWords, by number, also in CPPlugin.so), and the
+ * the idle status (kCplWords, by number, also in CPPlugin.so), and the
  * status texts (kCplTr, by their English, libcicplay.so only). A status text
  * without a row stays English. A row whose English ends in %s matches every
  * text that starts like it, and the part that fills the %s is looked up too.
  *
- * UTF-8, no BOM. Short is better: the page cuts what does not fit (the
- * settings line under the buttons most of all). */
+ * UTF-8, no BOM. Short is better: the page cuts what does not fit. */
 #ifndef CPL_I18N_H
 #define CPL_I18N_H
 
@@ -24,36 +23,32 @@ enum {
     CPL_LANG_NL, CPL_LANG_PT, CPL_LANG_PL, CPL_LANG_RU, CPL_LANGS
 };
 
-/* mmi.language number -> column. Mapped are 1 de, 2 and 3 en, 4 es, 5 it,
- * 6 fr, 7 nl, 13 ru, 17 pt, 18 pl; every other number is shown in English. */
+/* The CIC's language number -> column. Mapped are 1 de, 2 and 3 en, 4 es, 5 it,
+ * 6 fr, 7 and 8 nl, 17 pt, 18 pl; every other number is shown in English. */
 static int cpl_lang_from_cic(int cic) {
     static const unsigned char kByCic[19] = {
         CPL_LANG_EN, CPL_LANG_DE, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_ES, CPL_LANG_IT, CPL_LANG_FR, CPL_LANG_NL,
-        CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_RU, CPL_LANG_EN, CPL_LANG_EN,
+        CPL_LANG_NL, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_RU, CPL_LANG_EN, CPL_LANG_EN,
         CPL_LANG_EN, CPL_LANG_PT, CPL_LANG_PL
     };
     return cic >= 0 && cic < (int)sizeof kByCic ? kByCic[cic] : CPL_LANG_EN;
 }
 
-/* Group 1, in CPPlugin.so (NOR flash, so no pointers: one string) and in libcicplay.so: the four button labels
- * and the words of the settings line. A line per language (en first, then de fr it es nl pt pl ru), CPL_WORDS words
- * on each, in CPL_W_* order, separated by '|'. */
-enum {
-    CPL_W_BTN_CONNECT, CPL_W_BTN_DISCONNECT, CPL_W_BTN_AUTO, CPL_W_BTN_LOGS, CPL_W_SET_AUTO, CPL_W_SET_LOG,
-    CPL_W_ON, CPL_W_OFF, CPL_W_WAIT, CPL_W_CRASH, CPL_W_NO_HMI, CPL_W_NO_USB, CPL_W_PAUSE, CPL_WORDS
-};
+/* Group 1, in CPPlugin.so (NOR flash, so no pointers: one string) and in libcicplay.so: the three button labels
+ * and the status line while there is nothing to say. A line per language (en first, then de fr it es nl pt pl),
+ * CPL_WORDS words on each, in CPL_W_* order, separated by '|'. */
+enum { CPL_W_BTN_CONNECT, CPL_W_BTN_DISCONNECT, CPL_W_BTN_SETTINGS, CPL_W_IDLE, CPL_WORDS };
 static const char kCplWords[] =
-    CPL_MSG_BTN_CONNECT "|" CPL_MSG_BTN_DISCONNECT "|" CPL_MSG_BTN_AUTO "|" CPL_MSG_BTN_LOGS "|"
-    CPL_MSG_SET_AUTO "|" CPL_MSG_SET_LOG "|" CPL_MSG_SET_ON "|" CPL_MSG_SET_OFF "|" CPL_MSG_AUTO_WAIT "|"
-    CPL_MSG_AUTO_CRASH "|" CPL_MSG_AUTO_NO_HMI "|" CPL_MSG_AUTO_NO_USB "|" CPL_MSG_AUTO_PAUSE "\n"   /* en */
-    "Verbinden|Trennen|Autostart|Protokolle|Autostart:| Protokoll:|ein|aus|wartet|Absturz|HMI fehlt|USB fehlt|Pause\n"   /* de */
-    "Connexion|Déconnexion|Ouverture auto|Journaux|Auto :| Journal :|oui|non|attente|plantage|HMI absent|USB absent|pause\n"   /* fr */
-    "Collega|Scollega|Avvio automatico|Registri|Avvio:| Registro:|sì|no|attesa|errore|HMI assente|USB assente|pausa\n"   /* it */
-    "Conectar|Desconectar|Autoinicio|Registros|Inicio:| Registro:|sí|no|espera|bloqueo|HMI ausente|USB ausente|pausa\n"   /* es */
-    "Verbinden|Loskoppelen|Auto-openen|Logbestanden|Auto:| Log:|aan|uit|wacht|crash|HMI ontbreekt|USB ontbreekt|pauze\n"   /* nl */
-    "Ligar|Desligar|Início auto|Registos|Início:| Registo:|sim|não|espera|falha|HMI ausente|USB ausente|pausa\n"   /* pt */
-    "Połącz|Rozłącz|Autostart|Logi|Autostart:| Logi:|wł.|wył.|czeka|awaria|brak HMI|brak USB|pauza\n"   /* pl */
-    "Подключить|Отключить|Автооткрытие|Логирование|Авто:| Лог:|вкл|выкл|ожидание|сбой|нет HMI|нет USB|пауза\n";  /* ru */
+    CPL_MSG_BTN_CONNECT "|" CPL_MSG_BTN_DISCONNECT "|" CPL_MSG_BTN_SETTINGS "|" CPL_MSG_IDLE "\n"   /* en */
+    "Verbinden|Trennen|Einstellungen|Wartet\n"   /* de */
+    "Connexion|Déconnexion|Réglages|En attente\n"   /* fr */
+    "Collega|Scollega|Impostazioni|In attesa\n"   /* it */
+    "Conectar|Desconectar|Ajustes|En espera\n"   /* es */
+    "Verbinden|Loskoppelen|Instellingen|Wacht\n"   /* nl */
+    "Ligar|Desligar|Definições|Em espera\n"   /* pt */
+    "Połącz|Rozłącz|Ustawienia|Oczekiwanie\n"   /* pl */
+    "Подключить|Отключить|Настройки|Ожидайте\n";  /* ru */
+      
 
 /* Appends word (CPL_W_*) in lang to out (at most cap - 1 bytes in all); returns the new length. */
 static unsigned cpl_word_put(char *out, unsigned len, unsigned cap, int word, int lang) {
@@ -71,10 +66,8 @@ static unsigned cpl_word_put(char *out, unsigned len, unsigned cap, int word, in
 struct cpl_tr { const char *en; const char *tr; };
 static const struct cpl_tr kCplTr[] = {
     /* the shim's own status texts (sent through libcicplay once it is loaded) */
-    {CPL_MSG_LOGS_ON, "Protokolle EIN|Journaux activés|Registri attivati|Registros activados|Logbestanden aan|Registos ativados|Logi: włączone|Логи ВКЛ"},
-    {CPL_MSG_LOGS_OFF, "Protokolle AUS|Journaux désactivés|Registri disattivati|Registros desactivados|Logbestanden uit|Registos desativados|Logi: wyłączone|Логи ВЫКЛ"},
     {CPL_MSG_LIB_MISSING, "Installation fehlerhaft|Installation endommagée|Installazione corrotta|Instalación corrupta|Installatie is beschadigd|Instalação corrompida|Instalacja uszkodzona|Файлы установки повреждены"},
-    {CPL_MSG_LIB_INCOMPATIBLE, "Installation passt nicht|Installation non prise en charge|Installazione non supportata|Instalación no admitida|Installatie niet ondersteund|Instalação não suportada|Instalacja nieobsługiwana|Неподдерживаемая установка"},
+    {CPL_MSG_LIB_INCOMPATIBLE, "Installation passt nicht|Installation non prise en charge|Installazione non supportata|Instalación no admitida|Installatie niet ondersteund|Instalação não suportada|Instalacja nieobsługiwana|Установка не поддерживается"},
     /* starting */
     {CPL_MSG_UNSUPPORTED_VERSION, "CIC-Version nicht unterstützt|Version du CIC non prise en charge|Versione del CIC non supportata|Versión del CIC no admitida|Deze CIC-versie wordt niet ondersteund|Versão do CIC não suportada|Ta wersja CIC nie jest obsługiwana|Неподдерживаемая версия CIC"},
     {CPL_MSG_CONNECT_USB, "iPhone über USB anschließen|Reliez l'iPhone par USB|Collegare l'iPhone tramite USB|Conecte el iPhone por USB|Sluit de iPhone aan via USB|Ligue o iPhone via USB|Podłącz iPhone'a kablem USB|Подключите iPhone через USB"},
@@ -149,6 +142,9 @@ static const struct cpl_tr kCplTr[] = {
     {CPL_MSG_STATE_DISCONNECTED, "iPhone ist getrennt|iPhone débranché|iPhone disconnesso|El iPhone se desconectó|iPhone ontkoppeld|O iPhone desligou-se|iPhone odłączony|iPhone отключён"},
     {CPL_MSG_USB_RESTARTING, "USB wird neu gestartet...|Relance de l'USB...|Riavvio dell'USB...|Reiniciando el USB...|USB wordt herstart...|Reinício do USB...|Restartowanie USB...|Перезапуск USB..."},
     {CPL_MSG_NO_IPHONE, "Kein iPhone gefunden|Aucun iPhone trouvé|iPhone non trovato|No hay iPhone|Geen iPhone gevonden|Nenhum iPhone|Nie znaleziono iPhone'a|iPhone не обнаружен"},
+    {CPL_MSG_PAIRING_START, "iPhone wird gekoppelt...|Jumelage de l'iPhone...|Abbinamento iPhone...|Emparejando iPhone...|iPhone wordt gekoppeld...|A emparelhar o iPhone...|Parowanie iPhone'a...|Подключение iPhone…"},
+    {CPL_MSG_PAIRING_UNLOCK, "iPhone entsperren|Déverrouillez l'iPhone|Sblocca l'iPhone|Desbloquea el iPhone|Ontgrendel de iPhone|Desbloqueie o iPhone|Odblokuj iPhone'a|Разблокируйте iPhone"},
+    {CPL_MSG_PAIRING_TRUST, "Auf iPhone Vertrauen tippen|Touchez Faire confiance sur l'iPhone|Tocca Autorizza su iPhone|Pulsa Confiar en el iPhone|Tik Vertrouw op de iPhone|Toque em Confiar no iPhone|Stuknij Zaufaj na iPhonie|Нажмите Доверять на iPhone"},
     {CPL_MSG_MFI_MISSING, "Ungültiges Zertifikat|Certificat non valide|Certificato non valido|Certificado no válido|Ongeldig certificaat|Certificado inválido|Nieprawidłowy certyfikat|Недействительный сертификат"},
     {CPL_MSG_AIRPLAY_ERROR, "Fehler bei der Verbindung|Échec de connexion|Errore nella connessione|Fallo de conexión|Fout bij verbinden|Falha na ligação|Błąd łączenia|Ошибка соединения"},
     {CPL_MSG_IPHONE_NO_CONNECT, "iPhone hat sich nicht verbunden|L'iPhone ne s'est pas connecté|L'iPhone non si è collegato|El iPhone no se ha conectado|iPhone maakte geen verbinding|O iPhone não se ligou|iPhone nie nawiązał połączenia|Не удалось подключить iPhone"},
@@ -158,19 +154,48 @@ static const struct cpl_tr kCplTr[] = {
     {CPL_MSG_WL_START_ERROR, "Fehler im Drahtlos-Modus|Erreur du sans-fil|Errore della modalità senza fili|Error del modo inalámbrico|Fout bij draadloos|Erro do modo sem fios|Błąd trybu bezprzewodowego|Ошибка беспроводного подключения"},
     {CPL_MSG_WL_WAITING, "Warte auf das iPhone...|En attente de l'iPhone...|Aspetto l'iPhone...|Esperando al iPhone...|Wachten op de iPhone...|A aguardar o iPhone...|Czekam na iPhone'a...|Ожидание iPhone..."},
     {CPL_MSG_WL_BT_CONNECTED, "Bluetooth ist verbunden|Bluetooth relié|Bluetooth connesso|Bluetooth enlazado|Bluetooth gekoppeld|Ligação Bluetooth feita|Bluetooth podłączony|Bluetooth подключён"},
-    {CPL_MSG_WL_JOINED, "iPhone ist im WLAN|iPhone connecté au Wi-Fi|iPhone connesso al Wi-Fi|iPhone conectado al Wi-Fi|iPhone zit op de wifi|iPhone ligado ao Wi-Fi|iPhone dołączył do Wi-Fi|iPhone подключился к Wi-Fi"},
+    {CPL_MSG_WL_JOINED, "iPhone ist im WLAN|iPhone connecté au Wi-Fi|iPhone connesso al Wi-Fi|iPhone conectado al Wi-Fi|iPhone zit op de wifi|iPhone ligado ao Wi-Fi|iPhone dołączył do Wi-Fi|iPhone подключён к Wi-Fi"},
     {CPL_MSG_WL_HAS_ADDRESS, "CarPlay wird gesucht...|À la recherche de CarPlay...|Cerco CarPlay...|Localizando CarPlay...|Zoeken naar CarPlay...|À procura do CarPlay...|Szukam CarPlay...|Поиск CarPlay..."},
     {CPL_MSG_WL_NOT_STARTED, "CarPlay ist nicht gestartet|CarPlay ne s'est pas lancé|CarPlay non è partito|CarPlay no arrancó|CarPlay is niet gestart|O CarPlay não arrancou|CarPlay nie wystartował|Не удалось запустить CarPlay"},
     {CPL_MSG_WL_ASKING, "CarPlay auf dem iPhone wird gestartet...|Lancement de CarPlay sur l'iPhone...|Avvio CarPlay sull'iPhone...|Abriendo CarPlay en el iPhone...|CarPlay op de iPhone wordt gestart...|A abrir o CarPlay no iPhone...|Uruchamiam CarPlay na iPhonie...|Запуск CarPlay на iPhone..."},
     /* why a session ended */
     {CPL_MSG_RESULT_NO_DSP_ROUTE, "DSP-Route fehlt|Route DSP absente|Percorso DSP assente|Falta la ruta DSP|DSP-route ontbreekt|Falta a rota DSP|Nie ma trasy DSP|Отсутствует путь через DSP"},
     {CPL_MSG_RESULT_WL_DONGLE, "WLAN-Adapter ausgefallen|Adaptateur Wi-Fi en panne|Adattatore Wi-Fi guasto|Adaptador Wi-Fi averiado|Wifi-adapter werkt niet|Adaptador Wi-Fi avariado|Awaria adaptera Wi-Fi|Сбой Wi-Fi-адаптера"},
+    {CPL_MSG_RESULT_WL_UNPLUGGED, "WLAN-Adapter abgezogen|Adaptateur Wi-Fi débranché|Adattatore Wi-Fi scollegato|Adaptador Wi-Fi desconectado|Wifi-adapter losgekoppeld|Adaptador Wi-Fi desligado|Odłączono adapter Wi-Fi|Адаптер Wi-Fi отключён"},
     {CPL_MSG_RESULT_WL_BT, "Bluetooth-USB ausgefallen|Bluetooth USB en panne|Bluetooth USB guasto|Bluetooth USB averiado|Bluetooth-USB werkt niet|Bluetooth USB avariado|Awaria Bluetooth USB|Сбой USB-адаптера Bluetooth"},
     {CPL_MSG_RESULT_WL_FAILED, "Drahtlos fehlgeschlagen: %s|Échec du sans-fil : %s|Modalità senza fili non riuscita: %s|Falló el modo inalámbrico: %s|Draadloos lukte niet: %s|O modo sem fios falhou: %s|Błąd połączenia bezprzewodowego: %s|Сбой беспроводного подключения: %s"},
     {CPL_MSG_RESULT_NO_IPHONE, "Kein iPhone mit CarPlay gefunden|Pas d'iPhone en mode CarPlay|Nessun iPhone trovato in modalità CarPlay|No hay ningún iPhone en modo CarPlay|Geen iPhone gevonden in CarPlay-modus|Nenhum iPhone encontrado em modo CarPlay|Nie znaleziono iPhone'a w trybie CarPlay|Не обнаружен iPhone в режиме CarPlay"},
+    {CPL_MSG_RESULT_PAIRING_DENIED, "Kopplung vom Nutzer abgelehnt|Jumelage refusé par l'utilisateur|Abbinamento rifiutato dall'utente|Emparejamiento rechazado por el usuario|Koppelen geweigerd door gebruiker|Emparelhamento recusado pelo utilizador|Użytkownik odrzucił parowanie|Пользователь отклонил сопряжение"},
     {CPL_MSG_RESULT_NO_AIRPLAY_WL, "iPhone hat sich nicht verbunden (WLAN)|L'iPhone ne s'est pas connecté (Wi-Fi)|L'iPhone non si è collegato (Wi-Fi)|El iPhone no se ha conectado (Wi-Fi)|iPhone maakte geen verbinding (wifi)|O iPhone não se ligou (Wi-Fi)|iPhone nie nawiązał połączenia (Wi-Fi)|Не удалось подключить iPhone по Wi-Fi"},
     {CPL_MSG_RESULT_NO_AIRPLAY_USB, "iPhone hat sich nicht verbunden (USB)|L'iPhone ne s'est pas connecté (USB)|L'iPhone non si è collegato (USB)|El iPhone no se ha conectado (USB)|iPhone maakte geen verbinding (USB)|O iPhone não se ligou (USB)|iPhone nie nawiązał połączenia (USB)|Не удалось подключить iPhone по USB"},
 };
+
+/* Group 3, only in libcicplay.so: the settings page (the Settings button). Laid out like group 1: a line per
+ * language (en de fr it es nl pt pl), CPL_S_WORDS words on each, in CPL_S_* order, separated by '|'. */
+enum {
+    CPL_S_LOGS, CPL_S_AUTO, CPL_S_NOT_SAVED, CPL_S_CRASH, CPL_S_NO_HMI, CPL_S_NO_USB, CPL_S_PAUSE, CPL_S_WORDS
+};
+static const char kCplSetWords[] =
+    CPL_MSG_S_LOGS "|" CPL_MSG_S_AUTO "|" CPL_MSG_S_NOT_SAVED "|"
+    CPL_MSG_AUTO_CRASH "|" CPL_MSG_AUTO_NO_HMI "|" CPL_MSG_AUTO_NO_USB "|" CPL_MSG_AUTO_PAUSE "\n"   /* en */
+    "Protokolle|Autostart|Nicht gespeichert|Absturz|HMI fehlt|USB fehlt|Pause\n"   /* de */
+    "Journaux|Ouverture auto|Non enregistré|plantage|HMI absent|USB absent|pause\n"   /* fr */
+    "Registri|Avvio automatico|Non salvato|errore|HMI assente|USB assente|pausa\n"   /* it */
+    "Registros|Autoinicio|No guardado|bloqueo|HMI ausente|USB ausente|pausa\n"   /* es */
+    "Logbestanden|Auto-openen|Niet opgeslagen|crash|HMI ontbreekt|USB ontbreekt|pauze\n"   /* nl */
+    "Registos|Início auto|Não guardado|falha|HMI ausente|USB ausente|pausa\n"   /* pt */
+    "Logi|Autostart|Nie zapisano|awaria|brak HMI|brak USB|pauza\n"   /* pl */
+    "Логи|Автооткрытие|Не сохранено|сбой|нет HMI|нет USB|пауза\n";   /* ru */
+
+/* Appends settings word (CPL_S_*) in lang to out (at most cap - 1 bytes in all); returns the new length. */
+static unsigned cpl_set_put(char *out, unsigned len, unsigned cap, int word, int lang) {
+    const char *s = kCplSetWords;
+    int skip = (lang > CPL_LANG_EN && lang < CPL_LANGS ? lang : CPL_LANG_EN) * CPL_S_WORDS + word;
+    for (; skip > 0 && *s; ++s)
+        if (*s == '|' || *s == '\n') --skip;
+    while (*s && *s != '|' && *s != '\n' && len + 1 < cap) out[len++] = *s++;
+    return len;
+}
 
 /* The row whose English is en, or 0. */
 static const struct cpl_tr *cpl_tr_row(const struct cpl_tr *rows, unsigned count, const char *en) {

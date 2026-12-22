@@ -41,8 +41,8 @@
 #endif
 
 /* cicaalive's want_idr is shared memory with no wake-up, so it is polled
- * every 50 ms (~25 ms average latency, for one load per poll). */
-#define POLL_MS 50
+ * every 100 ms (video_close wakes the poller immediately via condvar). */
+#define POLL_MS 100
 #define TIMING_WINDOW_US 5000000u    /* one timing line every 5 s */
 #define ALIVE_CHECK_US 500000u
 #define SELF_IDR_US 1000000u
@@ -70,7 +70,8 @@ struct video {
     int poller_running;
     volatile int quit;
 
-    pthread_mutex_t lock;          /* configured, self_idr between the two threads */
+    pthread_mutex_t lock;          /* configured, self_idr, quit between the two threads */
+    pthread_cond_t cond;           /* wakes poller immediately on video_close */
     int configured;                /* an avcC is in the ring for this session */
     int self_idr;                  /* screen thread asks the poller for a key frame */
     volatile int reader_alive;
@@ -166,7 +167,6 @@ static void *poller_main(void *arg)
     uint64_t last_alive = 0, last_self = 0;
     uint32_t last_pid = 0;
     while (!v->quit) {
-        struct timespec t = {0, POLL_MS * 1000000L};
         uint64_t now = dsp_now_us();
         int configured, self;
         uint32_t ask;
@@ -219,7 +219,19 @@ static void *poller_main(void *arg)
             v->self_idr = 0;
             pthread_mutex_unlock(&v->lock);
         }
-        nanosleep(&t, NULL);
+        {
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            ts.tv_nsec += POLL_MS * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_mutex_lock(&v->lock);
+            if (!v->quit)
+                pthread_cond_timedwait(&v->cond, &v->lock, &ts);
+            pthread_mutex_unlock(&v->lock);
+        }
     }
     return NULL;
 }
@@ -228,6 +240,7 @@ static void *poller_main(void *arg)
 struct video *video_open(struct display *display, const char *dump_path)
 {
     struct video *v = calloc(1, sizeof(*v));
+    pthread_condattr_t ca;
     (void)display;
     /* A new stream: the last one's picture width (l1_set_width) is not this one's. L1's window is the full screen
      * until this stream's SPS gives its width, so a stream whose SPS is never parsed is not shown in a window cut
@@ -236,6 +249,10 @@ struct video *video_open(struct display *display, const char *dump_path)
     if (!v)
         return NULL;
     pthread_mutex_init(&v->lock, NULL);
+    pthread_condattr_init(&ca);
+    pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+    pthread_cond_init(&v->cond, &ca);
+    pthread_condattr_destroy(&ca);
     (void)dump_path;
     v->ring = dsp_vring_map(VIDEO_DSP_RING_NAME);
     if (!v->ring) {
@@ -628,7 +645,10 @@ void video_close(struct video *v)
 {
     if (!v)
         return;
+    pthread_mutex_lock(&v->lock);
     v->quit = 1;
+    pthread_cond_signal(&v->cond);
+    pthread_mutex_unlock(&v->lock);
     if (v->poller_running)
         pthread_join(v->poller, NULL);
     if (v->ring) {
@@ -643,6 +663,7 @@ void video_close(struct video *v)
          v->frames, v->bytes, v->written, v->dropped, v->malformed,
          (unsigned)v->max_frame, (unsigned)v->max_nal, DSP_VDD_NAL_WARN, v->nal_warn,
          DSP_VDD_NAL_MAX, v->nal_over, v->sei_sent, (unsigned)cpr_sent(NULL));
+    pthread_cond_destroy(&v->cond);
     pthread_mutex_destroy(&v->lock);
     free(v->buf);
     free(v);

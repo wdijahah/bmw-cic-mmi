@@ -75,6 +75,9 @@
 #define AFTER_RESTART_MS 25000
 /* For io-usb to report the phone back after its port was switched off and on. */
 #define PORT_BACK_MS 7000
+/* For another io-usb client (the CIC's media launcher takes each Apple device as it comes) to let go of the phone:
+ * attaching is tried again every 250 ms for this long before the open gives up. */
+#define BUSY_FOR_MS 10000
 
 static int64_t now_ms(void)
 {
@@ -379,25 +382,61 @@ static int restart_io_usb(void)
     return rc;
 }
 
-/* Switches the phone's port off and on: io-usb takes it as an unplug and a replug. 0 = the phone is back, or it is
- * not plugged in any more; -1 = it did not help. */
+/* Switches the phone's port off and on: io-usb takes it as an unplug and a replug. 0 = the phone is back on its
+ * high-speed bus, or it is not plugged in any more; -1 = it did not help (or fell back to a companion controller). */
 static int cycle_port(int (*cancelled)(void))
 {
     int64_t t0;
+    int tick;
+    _uint8 dead_path;
+    _uint32 dead_pid;
+    pthread_mutex_lock(&g_mx);
+    dead_path = g_dead_inst.path;
+    dead_pid = g_dead_inst.ident.device;
+    pthread_mutex_unlock(&g_mx);
     LOGW(TAG, "USB hangs: switching the port off and on");
     if (cp_ehci_port_cycle() != 0)
         return -1;
-    for (t0 = now_ms(); now_ms() - t0 < PORT_BACK_MS && !(cancelled && cancelled()); sleep_ms(100)) {
-        int back;
+    for (t0 = now_ms(), tick = 0; now_ms() - t0 < PORT_BACK_MS && !(cancelled && cancelled());
+         sleep_ms(100), tick++) {
+        int i, back = 0, wrong_path = 0;
+        _uint8 other_path = 0;
         pthread_mutex_lock(&g_mx);
-        back = !g_dead && g_ninst > 0;   /* the removal clears both */
+        if (!g_dead && g_ninst > 0) {
+            for (i = 0; i < g_ninst; i++) {
+                if (!IS_IPHONE(g_inst[i].ident.vendor, g_inst[i].ident.device) &&
+                    g_inst[i].ident.device != dead_pid)
+                    continue;
+                if (g_inst[i].path == dead_path) {
+                    back = 1;
+                } else {
+                    wrong_path = 1;
+                    other_path = g_inst[i].path;
+                }
+            }
+        }
         pthread_mutex_unlock(&g_mx);
         if (back) {
             LOGI(TAG, "the iPhone is back after its port was switched on");
             return 0;
         }
+        if (wrong_path) {
+            LOGW(TAG, "the iPhone came back on another bus path=%u (was %u, full speed?): restarting io-usb",
+                 (unsigned)other_path, (unsigned)dead_path);
+            return -1;
+        }
+        if (tick % 5 == 0 && cp_ehci_port_owned() == 1) {
+            LOGW(TAG, "EHCI handed the port to a companion controller (PORT_OWNER): restarting io-usb");
+            return -1;
+        }
     }
-    if (!g_dead && cp_ehci_connected() == 0) {
+    if (cancelled && cancelled())
+        return -1;
+    if (!g_dead && cp_ehci_port_owned() == 1) {
+        LOGW(TAG, "EHCI handed the port to a companion controller (PORT_OWNER): restarting io-usb");
+        return -1;
+    }
+    if (!g_dead && cp_ehci_connected() == 0 && cp_ehci_port_owned() == 0) {
         LOGI(TAG, "io-usb reported the iPhone removed, and nothing is plugged in");
         return 0;
     }
@@ -596,6 +635,7 @@ static int q_control(struct qdev *q, uint8_t request_type, uint8_t request, uint
 
 /* The NCM IN pipe's two buffers (bulk_in_view): libusbdi's (DMA target, mapped uncached) and how we read it. */
 struct inbuf {
+    struct usbd_urb *urb;    /* pre-configured URB for buf (ib[0] reuses x->urb; ib[1] has its own) */
     uint8_t *mem;            /* what usbd_alloc returned (usbd_free takes this one) */
     uint8_t *buf;            /* the first 32-byte line inside mem: what the URB is given */
     const uint8_t *view;     /* buf itself, or a cached mapping of the same memory */
@@ -724,8 +764,9 @@ static int xfer_submit(struct xfer *x, _uint32 flags, size_t len)
 static int xfer_result(struct xfer *x)
 {
     _uint32 st = 0, got = 0;
+    struct usbd_urb *urb = x->ib[x->cur].urb ? x->ib[x->cur].urb : x->urb;
     x->pending = 0;
-    usbd_urb_status(x->urb, &st, &got);
+    usbd_urb_status(urb, &st, &got);
     if ((st & USBD_URB_STATUS_MASK) != USBD_STATUS_CMP) {
         LOGW(TAG, "%s: URB status 0x%08x", x->name, (unsigned)st);
         return -1;
@@ -872,6 +913,8 @@ static unsigned read_cost(uint8_t *tmp, const uint8_t *src, size_t len, int inva
 static void in_free(struct xfer *x)
 {
     int i;
+    if (x->ib[1].urb)
+        usbd_free_urb(x->ib[1].urb);
     for (i = 0; i < 2; i++) {
 #if IN_ALIAS
         if (x->ib[i].map)
@@ -917,6 +960,14 @@ static int in_setup(struct xfer *x, size_t size, const char **mode)
     x->size = size;
     x->cur = 0;
     x->buf = x->ib[0].buf;
+    /* One pre-configured URB per 16 KB buffer: usbd_setup_bulk calls usbd_mphys -> libc mphys
+     * (MsgSendnc to procnto) on buffers > 8 KB, while usbd_io and completion preserve the setup
+     * fields, so setting up each URB once avoids a procnto round-trip on every bulk IN. */
+    if ((x->ib[1].urb = usbd_alloc_urb(NULL)) != NULL) {
+        x->ib[0].urb = x->urb;
+        usbd_setup_bulk(x->ib[0].urb, URB_DIR_IN | URB_SHORT_XFER_OK, x->ib[0].buf, (_uint32)size);
+        usbd_setup_bulk(x->ib[1].urb, URB_DIR_IN | URB_SHORT_XFER_OK, x->ib[1].buf, (_uint32)size);
+    }
     *mode = x->cached ? "cached view" : "UNCACHED (no cached view)";
     if (!x->cached)
         LOGE(TAG, "%s: no cached view of libusbdi's buffer (%s): reading it uncached, ~40 cycles a byte", x->name,
@@ -936,6 +987,25 @@ static int in_setup(struct xfer *x, size_t size, const char **mode)
     return 0;
 }
 
+static int in_submit(struct xfer *x)
+{
+    struct usbd_urb *urb = x->ib[x->cur].urb;
+    if (urb) {
+        int rc;
+        pthread_mutex_lock(&x->m);
+        x->done = 0;
+        pthread_mutex_unlock(&x->m);
+        rc = usbd_io(urb, x->pipe, xfer_cb, x, USBD_TIME_INFINITY);
+        if (rc != EOK) {
+            LOGW(TAG, "%s: usbd_io: %s (%d)", x->name, strerror(rc), rc);
+            return -1;
+        }
+        x->pending = 1;
+        return 0;
+    }
+    return xfer_submit(x, URB_DIR_IN | URB_SHORT_XFER_OK, x->size);
+}
+
 /* One transfer of up to cap bytes (rounded up to whole packets), read in place: *data until the next call. The
  * count, 0 on timeout (the URB stays submitted), -1 on error. Always the same cap. */
 static int bulk_in_view(struct xfer *x, size_t cap, const uint8_t **data, const char **mode, int timeout_ms)
@@ -945,7 +1015,7 @@ static int bulk_in_view(struct xfer *x, size_t cap, const uint8_t **data, const 
         return 0;
     if (!x->ib[0].buf && in_setup(x, (cap + x->mps - 1) / x->mps * x->mps, mode) != 0)
         return -1;
-    if (!x->pending && xfer_submit(x, URB_DIR_IN | URB_SHORT_XFER_OK, x->size) != 0)
+    if (!x->pending && in_submit(x) != 0)
         return -1;
     if (!xfer_wait(x, timeout_ms > 0 ? timeout_ms : 1))
         return 0;
@@ -956,7 +1026,7 @@ static int bulk_in_view(struct xfer *x, size_t cap, const uint8_t **data, const 
     x->cur ^= 1;
     x->buf = x->ib[x->cur].buf;
     /* A refused submit is logged; the next call submits again. */
-    (void)xfer_submit(x, URB_DIR_IN | URB_SHORT_XFER_OK, x->size);
+    (void)in_submit(x);
     if (x->cached)
         cache_invalidate(x->ib[i].view, x->size);   /* all the URB could write; 512 ocbi, ~1 us */
     *data = x->ib[i].view;
@@ -1738,8 +1808,8 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
 {
     usbd_device_instance_t in, skip, scanned;
     int requested = 0, skipping = 0, announced = 0, told_no_ncm = 0, last_err = 0, have_scanned = 0;
-    int step = 0;                        /* recover_usb's */
-    int64_t skip_since = 0, scanned_at = 0;
+    int step = 0, listed;                /* step: recover_usb's */
+    int64_t skip_since = 0, scanned_at = 0, busy_since = 0;    /* busy_since: the first EBUSY of a run of them */
     if (ncm)
         *ncm = NULL;
     /* Right after boot io-usb may not be up yet (ENOENT): keep trying until
@@ -1770,8 +1840,10 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
     for (;;) {
         if (skipping && (!table_has(&skip) || now_ms() - skip_since > 5000))
             skipping = 0;    /* the pre-switch phone is gone (or 5 s passed): look at all */
-        if (pick_phone(&in, skipping ? &skip : NULL) &&
-            (!have_scanned || !same_dev(&in, &scanned) || now_ms() - scanned_at > 3000)) {
+        listed = pick_phone(&in, skipping ? &skip : NULL);
+        if (!listed)
+            busy_since = 0;    /* unplugged while held: a later EBUSY starts a new run */
+        if (listed && (!have_scanned || !same_dev(&in, &scanned) || now_ms() - scanned_at > 3000)) {
             int err = 0;
             struct qdev *q = q_attach(&in, &err);
             if (!q) {
@@ -1780,8 +1852,14 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
                          (unsigned)in.devno, strerror(err), err,
                          err == EBUSY ? ": another driver holds it" : "");
                 last_err = err;
-                if (err == EBUSY)
+                if (err != EBUSY) {
+                    busy_since = 0;
+                } else if (!busy_since) {
+                    busy_since = now_ms();
+                } else if (now_ms() - busy_since >= BUSY_FOR_MS) {
+                    LOGE(TAG, "another driver held the iPhone for %d s", BUSY_FOR_MS / 1000);
                     break;
+                }
             } else {
                 struct usbd_desc_node *node;
                 usbd_device_descriptor_t *ddp = usbd_device_descriptor(q->dev, &node), ddc;
@@ -1789,6 +1867,10 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
                 struct cfg_info best;
                 memset(&best, 0, sizeof(best));
                 last_err = 0;
+                if (busy_since)
+                    LOGI(TAG, "attached the iPhone after another driver held it for %lld ms",
+                         (long long)(now_ms() - busy_since));
+                busy_since = 0;
                 if (ddp) {
                     ddc = *ddp;    /* a copy: the tree may change with the configuration */
                     dd = &ddc;
@@ -1800,6 +1882,22 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
                 scanned = in;
                 have_scanned = 1;
                 scanned_at = now_ms();
+                if (dd && best.value > 0 && (best.mux_out.mps < 512 || best.mux_in.mps < 512) &&
+                    step < 2) {
+                    LOGW(TAG, "iPhone path=%u is at full speed (usbmux packets %u/%u, OHCI instead of EHCI): "
+                              "restarting io-usb",
+                         (unsigned)in.path, (unsigned)best.mux_out.mps, (unsigned)best.mux_in.mps);
+                    q_put(q);
+                    if (cancelled && cancelled())
+                        break;
+                    step = 2;
+                    if (restart_io_usb() != 0)
+                        break;
+                    if (deadline_ms < now_ms() + AFTER_RESTART_MS)
+                        deadline_ms = now_ms() + AFTER_RESTART_MS;
+                    requested = skipping = have_scanned = announced = 0;
+                    continue;
+                }
                 if (dd && best.value > 0 && in.config != (_uint32)best.value) {
                     /* Switch, then reconnect: io-usb reports the new
                      * configuration's interfaces only to a new connection. */
@@ -1870,8 +1968,9 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
             LOGI(TAG, "waiting for an iPhone on USB");
         }
         if (now_ms() >= deadline_ms || (cancelled && cancelled())) {
-            LOGE(TAG, requested ? "the iPhone did not come back with a CarPlay configuration"
-                                : "no iPhone on USB");
+            LOGE(TAG, busy_since ? "another driver still holds the iPhone"
+                      : requested ? "the iPhone did not come back with a CarPlay configuration"
+                                  : "no iPhone on USB");
             break;
         }
         sleep_ms(250);

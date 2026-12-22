@@ -87,7 +87,7 @@ and give the "Trust This Computer" prompt a minute or two.
 
 ### Why is there no microphone in Siri or calls?
 
-Create an empty file `nosvs.on` in `CPLSET/` on the stick and install again.
+Open an issue with `CPLINSTALL.TXT` from the stick.
 
 ### Why does the music stop while navigation speaks?
 
