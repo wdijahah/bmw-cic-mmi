@@ -579,7 +579,8 @@ static int handle_setup(struct ap_session *s, const struct ap_rtsp_msg *req, str
     struct ap_pl *pl = ap_bplist_decode(req->body, req->body_len);
     if (!pl || pl->type != AP_PL_DICT) {
         LOGE(TAG, "SETUP plist decode failed body=%zu", req->body_len);
-        cp_log_hex(CP_LOG_WARN, TAG, "SETUP body", req->body, req->body_len, 256);
+        /* Only the 8 byte header (bplist00 or not): the body has the phone's name and addresses. */
+        cp_log_hex(CP_LOG_WARN, TAG, "SETUP body", req->body, req->body_len, 8);
         ap_pl_free(pl);
         return 400;
     }
