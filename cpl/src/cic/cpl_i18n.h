@@ -2,10 +2,11 @@
  *
  * Where the language comes from: CPPlugin.cpp reads which one HmiMain shows its
  * own menus in, or asks the RHMI request model 431 of type mmi.language
- * (CPPlugin.xml) if it cannot. Both give the same numbers; cpl_lang_from_cic()
- * turns one into one of the CPL_LANG_* columns below.
+ * (CPPlugin.xml) if it cannot. cpl_lang_from_textdb() turns the first into
+ * mmi.language's numbers, and cpl_lang_from_cic() turns those into one of the
+ * CPL_LANG_* columns below.
  *
- Code and plugin.log keep using the English of cpl_messages.h; a text is
+ * Code and plugin.log keep using the English of cpl_messages.h; a text is
  * only swapped when it goes to the page. Two groups: the button labels and
  * the idle status (kCplWords, by number, also in CPPlugin.so), and the
  * status texts (kCplTr, by their English, libcicplay.so only). A status text
@@ -23,15 +24,26 @@ enum {
     CPL_LANG_NL, CPL_LANG_PT, CPL_LANG_PL, CPL_LANG_RU, CPL_LANG_ZH, CPL_LANGS
 };
 
-/* The CIC's language number -> column. Mapped are 1 de, 2 and 3 en, 4 es, 5 it,
- * 6 fr, 7 and 8 nl, 11 zh-Hans, 13 ru, 17 pt, 18 pl; every other number is shown in English. */
+/* The CIC's language number (mmi.language's numbers) -> column. Mapped are 1 de, 2 and 3 en, 4 es, 5 it,
+ * 6 fr, 7 and 8 nl, 11 zh-Hans, 14 ru, 15 fr (Canada), 16 es (US), 17 pt, 18 pl; every other number,
+ * 13 (Japanese) too, is shown in English. */
 static int cpl_lang_from_cic(int cic) {
     static const unsigned char kByCic[19] = {
         CPL_LANG_EN, CPL_LANG_DE, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_ES, CPL_LANG_IT, CPL_LANG_FR, CPL_LANG_NL,
-        CPL_LANG_NL, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_ZH, CPL_LANG_EN, CPL_LANG_RU, CPL_LANG_EN, CPL_LANG_EN,
-        CPL_LANG_EN, CPL_LANG_PT, CPL_LANG_PL
+        CPL_LANG_NL, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_ZH, CPL_LANG_EN, CPL_LANG_EN, CPL_LANG_RU, CPL_LANG_FR,
+        CPL_LANG_ES, CPL_LANG_PT, CPL_LANG_PL
     };
     return cic >= 0 && cic < (int)sizeof kByCic ? kByCic[cic] : CPL_LANG_EN;
+}
+
+/* The language byte of HmiMain's text database -> mmi.language's number, 0 if it is none (mmi.language
+ * has 1 to 23). CHmiTextDatabase has 14 and 17 the other way round: HmiMain B1107-501-1123S sets it from
+ * the MMI language through a table that swaps the two (Russian 14 becomes 17, Portuguese 17 becomes 14).
+ * CHmiZipTextDatabase (zip set) has mmi.language's order, by its file names (14 ru.txt, 17 pt.txt). */
+static inline int cpl_lang_from_textdb(int n, int zip) {
+    if (n < 1 || n > 23) return 0;
+    if (!zip && (n == 14 || n == 17)) return n == 14 ? 17 : 14;
+    return n;
 }
 
 /* Group 1, in CPPlugin.so (NOR flash, so no pointers: one string) and in libcicplay.so: the three button labels

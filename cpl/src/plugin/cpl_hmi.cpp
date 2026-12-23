@@ -6230,7 +6230,7 @@ extern "C" void cicplay_hmi_lang(int cic_lang) {
     int lang = cpl_lang_from_cic(cic_lang);
     if (lang == g_lang) return;
     g_lang = lang;
-    clog_val("texts: page language (0 en, 1 de, 2 fr, 3 it, 4 es, 5 nl, 6 pt, 7 pl)", lang);
+    clog_val("texts: page language (0 en, 1 de, 2 fr, 3 it, 4 es, 5 nl, 6 pt, 7 pl, 8 ru, 9 zh)", lang);
     void* app = g_app;
     if (!app) return;
     if (g_set_shown) set_show(app);

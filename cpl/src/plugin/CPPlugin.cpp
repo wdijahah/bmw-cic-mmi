@@ -803,7 +803,7 @@ static bool onDark(void* obj, const bmw::Parcel&) {
 }
 
 /* ---------------- the CIC's language ---------------- */
-/* Two sources, with the same numbers. First what HmiMain shows its own menus in, read from its text database
+/* Two sources, both in mmi.language's numbers. First what HmiMain shows its own menus in, read from its text database
  * (sh_lang_menus). If that cannot be found, the RHMI request model 431 (mmi.language), registered and read like
  * vehicle.location: its answer can be late or never come, and it is asked for from the page only. Both are logged. */
 static unsigned long* const* sh_textdb = 0;   /* HmiMain's TextDatabaseSubsystem::m_pInstance */
@@ -825,8 +825,8 @@ static void sh_textdb_init(void* self) {
     sh_textdb_vptr[2] = v2 ? v2 + 8 : 0;
     sh_textdb = (unsigned long* const*)dlsym(self, "_ZN21TextDatabaseSubsystem11m_pInstanceE");
 }
-/* The language number of HmiMain's menu texts: subsystem {vptr, database}, database {vptr, language byte}. 0 if an
- * object is not there (yet) or is not of the class expected. */
+/* The language of HmiMain's menu texts as mmi.language's number: subsystem {vptr, database}, database {vptr, language
+ * byte}. 0 if an object is not there (yet), is not of the class expected or holds no language. */
 static int sh_lang_menus() {
     const unsigned long* s = sh_textdb ? *(unsigned long* const volatile*)sh_textdb : 0;
     if (!s || ((unsigned long)s & 3) || s[0] != sh_textdb_vptr[0]) return 0;
@@ -834,12 +834,12 @@ static int sh_lang_menus() {
     if (!db || ((unsigned long)db & 3) ||
         !((sh_textdb_vptr[1] && db[0] == sh_textdb_vptr[1]) || (sh_textdb_vptr[2] && db[0] == sh_textdb_vptr[2]))) return 0;
     int n = *((const volatile unsigned char*)db + 4);
-    return n == 0xff ? 0 : n;
+    return cpl_lang_from_textdb(n, sh_textdb_vptr[2] && db[0] == sh_textdb_vptr[2]);
 }
 static void sh_lang_set(void* app, int cic) {
     sh_cic_lang = cic;
     sh_lang = cpl_lang_from_cic(cic);
-    sh_clog_val("page language (0 en, 1 de, 2 fr, 3 it, 4 es, 5 nl, 6 pt, 7 pl)", sh_lang);
+    sh_clog_val("page language (0 en, 1 de, 2 fr, 3 it, 4 es, 5 nl, 6 pt, 7 pl, 8 ru, 9 zh)", sh_lang);
     if (!app) return;
     sh_buttons(app);
     if (!sh_hmi) sh_status_pre(app);
