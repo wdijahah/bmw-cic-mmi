@@ -2,6 +2,7 @@
  * Minimal Classic BR/EDR Bluetooth stack for Wireless CarPlay iAP2 bootstrap:
  *   - Optional RTL8821C patchram (bt_rtl_fw)
  *   - HCI init (local name, CoD, SSP Just Works, CarPlay EIR UUID, scan enable)
+ *   - Pairing window: discoverable and pairable only for a while after bt_stack_open()
  *   - Persistent link keys (<state_dir>/bt_bonds.txt)
  *   - Incoming phone pairing/connection + outgoing auto-page to bonded phones
  *   - L2CAP Basic Mode + SDP server/client + RFCOMM -> struct cp_stream
@@ -38,7 +39,8 @@ struct bt_stack_cfg {
  * usb after bt_stack_stop). Returns NULL on failure. */
 struct bt_stack *bt_stack_start(struct bt_hci_usb *usb, const struct bt_stack_cfg *cfg);
 void bt_stack_stop(struct bt_stack *bt);
-/* Lets phones find and connect to us (after a start with cfg.closed). */
+/* Lets phones find and connect to us (after a start with cfg.closed). New phones can pair only during the pairing
+ * window this opens (PAIR_WINDOW_MS in bt_stack.c); after it only bonded phones can connect. */
 void bt_stack_open(struct bt_stack *bt);
 
 /* Local Bluetooth address ("AA:BB:CC:DD:EE:FF") and raw 6 bytes (MSB first). */

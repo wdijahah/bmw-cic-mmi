@@ -32,6 +32,8 @@
 #define HCI_OP_SET_CONN_ENCRYPT 0x0413u
 #define HCI_OP_IO_CAP_REPLY 0x042bu
 #define HCI_OP_USER_CFM_REPLY 0x042cu
+#define HCI_OP_USER_CFM_NEG_REPLY 0x042du
+#define HCI_OP_IO_CAP_NEG_REPLY 0x0434u
 #define HCI_OP_PIN_CODE_NEG_REPLY 0x040eu
 #define HCI_OP_WRITE_DEF_LINK_POLICY 0x080fu
 #define HCI_OP_SET_EVENT_MASK 0x0c01u
@@ -74,6 +76,18 @@ static const uint8_t CARPLAY_EIR_UUID_LE[16] = {
 #define PAGE_AGAIN_MS 4000      /* a call that failed is made again: the first PAGE_OFTEN times after this, then */
 #define PAGE_SELDOM_MS 30000    /* after this. The phone may be away, or still hold a link that we lost. */
 #define PAGE_OFTEN 8
+
+/* Pairing window. Pairing is Just Works (no code to compare), so a new phone may only find us and pair for this long
+ * after bt_stack_open(). Afterwards inquiry scan is off (we are no longer discoverable), page scan stays on so bonded
+ * phones still connect with their stored key, and any new pairing is refused with "Pairing Not Allowed". Without it any
+ * device in range could pair at any time and ask iAP2 for the Wi-Fi passphrase. To pair a new phone later, restart
+ * CarPlay (or the CIC): each bt_stack_open() opens a new window. */
+#ifndef PAIR_WINDOW_MS
+#define PAIR_WINDOW_MS 180000
+#endif
+#define HCI_SCAN_PAGE 0x02u
+#define HCI_SCAN_INQUIRY_PAGE 0x03u
+#define HCI_ERR_PAIRING_NOT_ALLOWED 0x18u
 
 struct bt_bond {
     uint8_t addr[6]; /* MSB first (AA:BB:CC:DD:EE:FF) */
@@ -127,6 +141,12 @@ struct bt_stack {
     int iap2_open_tries;
     int64_t page_at; /* when to call the phone again, 0: not */
     int page_fails, page_force;
+    /* Pairing window (under lock): new phones may pair until pair_until; 0: closed. pair_peer is the phone whose
+     * pairing was let in (IO Capability) while the window was open, so its confirmation is not cut off as the window
+     * ends. */
+    int64_t pair_until;
+    uint8_t pair_peer[6]; /* MSB first */
+    int pair_peer_set;
 
     /* Held for all of the above: the event and ACL threads, and whoever writes to the RFCOMM stream. Recursive: an
      * incoming frame's answer is sent from inside its handler. It also keeps ACL writes one at a time. */
@@ -294,6 +314,15 @@ static void bond_drop_locked(struct bt_stack *bt, const uint8_t addr[6])
     memmove(b, b + 1, (size_t)(bt->nbonds - 1 - idx) * sizeof(*b));
     bt->nbonds--;
     bonds_save_locked(bt);
+}
+
+/* May the phone at addr (MSB first) pair now? Yes while the pairing window is open; after it, only to finish the
+ * pairing it let in. */
+static int pairing_allowed_locked(const struct bt_stack *bt, const uint8_t addr[6])
+{
+    if (bt->pair_until && mono_ms() < bt->pair_until)
+        return 1;
+    return bt->pair_peer_set && memcmp(bt->pair_peer, addr, 6) == 0;
 }
 
 /* ---- HCI command helpers ---- */
@@ -599,6 +628,9 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
              (unsigned)p[3]);
         if (bt->connected && handle == bt->acl_handle)
             reset_link_state(bt);
+        pthread_mutex_lock(&bt->lock);
+        bt->pair_peer_set = 0; /* a pairing cut off by the link going does not stay let in */
+        pthread_mutex_unlock(&bt->lock);
     } else if (code == HCI_EVT_AUTH_COMPLETE && plen >= 3) {
         uint8_t status = p[0];
         uint16_t handle = le16(p + 1) & 0x0fffu;
@@ -634,17 +666,47 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
             LOGI(TAG, "pairing complete");
         else
             LOGW(TAG, "pairing failed (status=0x%02x)", (unsigned)p[0]);
+        pthread_mutex_lock(&bt->lock);
+        bt->pair_peer_set = 0; /* this pairing is over: a new one needs the window again */
+        pthread_mutex_unlock(&bt->lock);
     } else if (code == HCI_EVT_IO_CAP_REQ && plen >= 6) {
-        LOGI(TAG, "pairing: IO capability asked -> no input, no output");
-        uint8_t reply[9];
-        memcpy(reply, p, 6);
-        reply[6] = 0x03; /* NoInputNoOutput (Just Works) */
-        reply[7] = 0x00; /* OOB data not present */
-        reply[8] = 0x04; /* General Bonding, No MITM */
-        (void)hci_send_cmd(bt, HCI_OP_IO_CAP_REPLY, reply, sizeof(reply));
+        uint8_t p_msb[6];
+        bd_from_le(p, p_msb);
+        pthread_mutex_lock(&bt->lock);
+        int allowed = pairing_allowed_locked(bt, p_msb);
+        if (allowed) {
+            memcpy(bt->pair_peer, p_msb, 6);
+            bt->pair_peer_set = 1;
+        }
+        pthread_mutex_unlock(&bt->lock);
+        if (allowed) {
+            LOGI(TAG, "pairing: IO capability asked -> no input, no output");
+            uint8_t reply[9];
+            memcpy(reply, p, 6);
+            reply[6] = 0x03; /* NoInputNoOutput (Just Works) */
+            reply[7] = 0x00; /* OOB data not present */
+            reply[8] = 0x04; /* General Bonding, No MITM */
+            (void)hci_send_cmd(bt, HCI_OP_IO_CAP_REPLY, reply, sizeof(reply));
+        } else {
+            LOGW(TAG, "pairing refused: the pairing window is closed (restart CarPlay to pair a new phone)");
+            uint8_t reply[7];
+            memcpy(reply, p, 6);
+            reply[6] = HCI_ERR_PAIRING_NOT_ALLOWED;
+            (void)hci_send_cmd(bt, HCI_OP_IO_CAP_NEG_REPLY, reply, sizeof(reply));
+        }
     } else if (code == HCI_EVT_USER_CFM_REQ && plen >= 6) {
-        LOGI(TAG, "pairing: confirmed");
-        (void)hci_send_cmd(bt, HCI_OP_USER_CFM_REPLY, p, 6);
+        uint8_t p_msb[6];
+        bd_from_le(p, p_msb);
+        pthread_mutex_lock(&bt->lock);
+        int allowed = pairing_allowed_locked(bt, p_msb);
+        pthread_mutex_unlock(&bt->lock);
+        if (allowed) {
+            LOGI(TAG, "pairing: confirmed");
+            (void)hci_send_cmd(bt, HCI_OP_USER_CFM_REPLY, p, 6);
+        } else {
+            LOGW(TAG, "pairing confirmation refused: the pairing window is closed");
+            (void)hci_send_cmd(bt, HCI_OP_USER_CFM_NEG_REPLY, p, 6);
+        }
     } else if (code == HCI_EVT_LINK_KEY_REQ && plen >= 6) {
         uint8_t p_msb[6];
         bd_from_le(p, p_msb);
@@ -743,6 +805,22 @@ static void iap2_open_tick(struct bt_stack *bt)
     (void)bt_l2cap_connect(bt->l2cap, BT_L2CAP_PSM_SDP);
 }
 
+/* Ends the pairing window when its time is up: no longer discoverable, bonded phones can still connect. Sent without
+ * waiting for its answer, as this runs on the event thread that would deliver it. */
+static void pair_window_tick(struct bt_stack *bt)
+{
+    pthread_mutex_lock(&bt->lock);
+    int close = bt->pair_until && mono_ms() >= bt->pair_until;
+    if (close)
+        bt->pair_until = 0;
+    pthread_mutex_unlock(&bt->lock);
+    if (!close)
+        return;
+    uint8_t scan = HCI_SCAN_PAGE;
+    (void)hci_send_cmd(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1);
+    LOGI(TAG, "pairing window closed: no longer discoverable, only bonded phones (%d) can connect", bt->nbonds);
+}
+
 static void *evt_thread_main(void *arg)
 {
     struct bt_stack *bt = arg;
@@ -757,6 +835,7 @@ static void *evt_thread_main(void *arg)
         if (n > 0)
             handle_hci_event(bt, buf, (size_t)n);
         iap2_open_tick(bt);
+        pair_window_tick(bt);
         if (bt->page_at && !bt->stop && mono_ms() >= bt->page_at) {
             bt->page_at = 0;
             (void)bt_stack_page_bonded(bt, bt->page_force);
@@ -791,12 +870,18 @@ static void *acl_thread_main(void *arg)
     return NULL;
 }
 
-/* Inquiry + Page scan enabled so iPhones can discover & pair. */
+/* Inquiry + Page scan enabled so iPhones can discover & pair, for PAIR_WINDOW_MS (pair_window_tick ends it). */
 void bt_stack_open(struct bt_stack *bt)
 {
-    uint8_t scan = 0x03, rp[16];
-    if (bt)
-        (void)hci_cmd_sync(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1, rp, sizeof(rp), 2000);
+    uint8_t scan = HCI_SCAN_INQUIRY_PAGE, rp[16];
+    if (!bt)
+        return;
+    pthread_mutex_lock(&bt->lock);
+    bt->pair_until = mono_ms() + PAIR_WINDOW_MS;
+    bt->pair_peer_set = 0;
+    pthread_mutex_unlock(&bt->lock);
+    (void)hci_cmd_sync(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1, rp, sizeof(rp), 2000);
+    LOGI(TAG, "pairing window open for %d s: new phones can find us and pair", PAIR_WINDOW_MS / 1000);
 }
 
 static int hci_init_controller(struct bt_stack *bt)
