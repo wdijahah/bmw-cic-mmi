@@ -39,11 +39,7 @@ build to `CICINFO.TXT` on the stick. Compare it with the list in
 
 ### Which iPhones work?
 
-Wired CarPlay needs **iOS 16 or later**. The CIC asks the iPhone to switch its USB port into CarPlay mode, and iOS 15
-and older refuse that, so an iPhone 7 or older cannot do wired CarPlay here. An iPhone 8 or newer can update. Working
-reports start at iOS 18; nobody has reported iOS 16 or 17 yet.
-
-Wireless does not need that switch, so older iPhones may work there, but nobody has got it running below iOS 18 yet.
+Wired CarPlay needs **iOS 16 or later**.
 
 ### What coding does the car need?
 
