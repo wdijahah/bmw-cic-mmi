@@ -71,7 +71,8 @@ static int im_build_loads_plugins(const im_io *io, im_u32 base) { return im_elf_
 /* ---- the build's own name: "CIC_L6[_NNNN]_Release <build> Build <n> - Rev:..." in HmiMain's code or data ---- */
 
 #define IM_BUILD_NAME_MAX 120 /* a longer string is not the build's */
-#define IM_BUILD_CHUNK 0x10000u
+#define IM_BUILD_CHUNK 0x10000u /* most bytes per read: the size find_controllers reads */
+#define IM_BUILD_STEP (IM_BUILD_CHUNK - IM_BUILD_NAME_MAX) /* searched per read; the rest overlaps the part above */
 
 /* buf: n bytes at a, the start of a "CIC_L"; the name if it is one: printable, "_Release " soon after, 0-terminated. */
 static int im_build_name_at(const unsigned char *b, im_u32 n, char *out, unsigned outsz) {
@@ -89,15 +90,16 @@ static int im_build_name_at(const unsigned char *b, im_u32 n, char *out, unsigne
 }
 
 /* The build's name as HmiMain at base carries it, from the file-backed part of its PT_LOAD segments: IM_OK and the name
- * in out, IM_ERR_SYMBOL if none is there, IM_ERR_READ / IM_ERR_ELF if the headers cannot be read. The name is near the
- * end of the code or the start of the data in every build seen (0835C, 0920E, 0947B, 1019C, 1121A, 1143A): the
- * segments are searched last first, each from its end, so a few MB are read, not all 15. */
+ * in out, IM_ERR_SYMBOL if none is there, IM_ERR_READ / IM_ERR_ELF if the headers cannot be read, IM_ERR_READ also if
+ * none is found and a page could not be read. The name is near the end of the code or the start of the data in every
+ * build seen (0835C, 0920E, 0947B, 1019C, 1121A, 1143A): the segments are searched last first, each from its end, so a
+ * few MB are read, not all 15. A part that does not come back whole is read page by page, as im_scan_range does. */
 static int im_build_name(const im_io *io, im_u32 base, char *out, unsigned outsz) {
-    static unsigned char buf[IM_BUILD_CHUNK + IM_BUILD_NAME_MAX];
+    static unsigned char buf[IM_BUILD_CHUNK];
     unsigned char ph[32];
     im_u32 ph0, bias, i;
     unsigned phnum;
-    int rc = im_elf_phdrs(io, base, &ph0, &phnum, &bias);
+    int rc = im_elf_phdrs(io, base, &ph0, &phnum, &bias), unread = 0;
     if (rc != IM_OK) return rc;
     if (!outsz) return IM_ERR_SYMBOL;
     for (i = phnum; i-- > 0;) {
@@ -107,17 +109,25 @@ static int im_build_name(const im_io *io, im_u32 base, char *out, unsigned outsz
         start = im_le32(ph + 8) + bias;
         end = start + im_le32(ph + 16);
         for (a = end; a > start;) {
-            im_u32 from = a - start > IM_BUILD_CHUNK ? a - IM_BUILD_CHUNK : start, n, j;
-            /* IM_BUILD_NAME_MAX past this chunk too: a name across the edge is found whole */
+            im_u32 from = a - start > IM_BUILD_STEP ? a - IM_BUILD_STEP : start, n, j, p, plen;
+            /* IM_BUILD_NAME_MAX past this part too: a name across the edge is found whole */
             n = (end - a < IM_BUILD_NAME_MAX ? end - a : IM_BUILD_NAME_MAX) + (a - from);
-            if (io->rd(io->ctx, from, buf, n) != (int)n) break; /* that part of the segment cannot be read */
+            if (io->rd(io->ctx, from, buf, n) != (int)n) /* page by page then: what cannot be read is in no name */
+                for (p = 0; p < n; p += plen) {
+                    plen = IM_PAGE - ((from + p) & (IM_PAGE - 1));
+                    if (plen > n - p) plen = n - p;
+                    if (io->rd(io->ctx, from + p, buf + p, plen) != (int)plen) {
+                        memset(buf + p, 0xff, plen);
+                        unread = 1;
+                    }
+                }
             for (j = 0; j < a - from && j + 5 <= n; j++)
                 if (buf[j] == 'C' && !memcmp(buf + j, "CIC_L", 5) && im_build_name_at(buf + j, n - j, out, outsz))
                     return IM_OK;
             a = from;
         }
     }
-    return IM_ERR_SYMBOL;
+    return unread ? IM_ERR_READ : IM_ERR_SYMBOL;
 }
 
 #endif
