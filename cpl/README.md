@@ -99,6 +99,59 @@ The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`,
 
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
 
+## Turn arrows in the instrument cluster
+
+With the switch `CPLSET/arrows.on` (an empty file) the instrument cluster shows the next turn of the phone's route: an
+arrow, the distance and its unit, in the place where BMW's own navigation shows its arrow. The phone sends the route as
+iAP2 route guidance; nothing is read from the picture. Tested in one car (F11, CIC with Professional navigation,
+HmiMain `B1107-501-1123B`, the standard instrument cluster, left-hand traffic).
+
+| App on the phone | Arrows |
+|---|---|
+| Apple Maps | Yes |
+| Google Maps | Yes |
+| Waze | No. Waze tells the phone that it gives no maneuvers, and the phone sends none. |
+
+Other apps work if they give their maneuvers to the phone. `plugin.log` names the app and what it said (`cluster
+arrows: the phone's app "..." gives maneuvers`).
+
+![The arrows: one picture for each maneuver kind of the phone](docs/cluster-arrows.png)
+
+The colour is the cluster's own (the same colour number as BMW's arrows); the orange of the picture is an example.
+
+- The phone names each maneuver by a kind (0 to 53: left, keep right, off ramp, roundabout exit 3, ...). The kind
+  decides the picture and its side. The angle the phone sends with it is used at roundabouts only, because it can point
+  to the other side of the kind.
+- BMW's navigation goes first: while its own guidance is on, nothing is drawn.
+- The name of the road after the turn is shown too, if the cluster has a line for it. The cluster has two frames for
+  the guidance and only one has that line, so the guidance is drawn in that frame; there the distance and the name are
+  at the side of the arrow. A name of more than 27 characters ends in `...`, because the cluster cuts the line off
+  after about 28. The name is not written to the logs. This was seen with the self-test and not yet on a longer drive.
+- For a test without a route, `CPLSET/arrowtest.on` shows three arrows after each Connect, 12 s each: a left arrow
+  with `2`, a right arrow with `1` and `Test Road` in the frame with the name's line, and a straight arrow with `3`
+  and a name that is too long.
+- The arrows are sent through HmiMain to the cluster's drawing terminal (MOST FBlock `0x82`), into the areas BMW's
+  navigation made there.
+
+The feature checks the car before it does anything, and stays off if a check fails. No version name is asked for:
+
+1. HmiMain must have the code that the feature calls or wraps (13 functions). The code was read in `B1107-501-1123B`.
+   No address of that build is used in another one: at the first Connect the same bytes are looked for in the HmiMain
+   that runs, between the limits of its code. Each function must be there exactly once. Two come from BMW's own tables
+   (the gateway's function, in which the addresses between its instructions are not compared, and the proxy's entry for
+   an unknown function). `plugin.log` then has `cluster arrows: BMW's code found`, or the number of the part that is not
+   there.
+2. BMW's navigation program must be the build this was read from, and must have made the cluster's areas: their numbers
+   are read from it at each Connect. Without them nothing is drawn.
+3. The channel to the cluster must be connected.
+
+`plugin.log` says what was found (`cluster arrows ready`, `cluster arrows: areas from this cluster`, `cluster arrows:
+off, ...`). The checks hold in `B1107-501-1123B` (tested in the car). `B1107-501-1123S` and `B1107-501-1123Q` are
+reported to have the same code at other addresses; the search was tested only with a copy of 1123B's HmiMain that was
+moved to the addresses reported for 1123S, not in such a car. Reports and logs from other builds and other instrument
+clusters are welcome. With `CPLSET/arrowtest.on` three test pictures show for 12 seconds each after a Connect, without
+a route: a test of the channel that needs no drive.
+
 ## Languages
 
 The CarPlay page follows the language set on the CIC: the button labels, the settings line under them and the status
