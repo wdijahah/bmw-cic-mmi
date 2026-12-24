@@ -779,11 +779,13 @@ static int prompt_result(int release, unsigned h, int ok);
 static void voice_media_released();
 static int voice_media_displaced();
 static void clog_media(const char*, int);
+static int ent_back_result(unsigned h, int ok);
+static void ent_back_due();
 static void iba_audio_ack(void*, unsigned short h) {
-    if (!voice_result(0, h, 1) && !prompt_result(0, h, 1) && iba_event(CPL_OP_AUDIO, h, 1)) clog_media("answer, granted", 1);
+    if (!voice_result(0, h, 1) && !prompt_result(0, h, 1) && !ent_back_result(h, 1) && iba_event(CPL_OP_AUDIO, h, 1)) clog_media("answer, granted", 1);
 }
 static void iba_audio_err(void*, unsigned short h, unsigned char) {
-    if (voice_result(0, h, 0) || prompt_result(0, h, 0)) return;
+    if (voice_result(0, h, 0) || prompt_result(0, h, 0) || ent_back_result(h, 0)) return;
     if (!iba_event(CPL_OP_AUDIO, h, 0)) return;
     clog_media("answer, granted", 0);
     g_iba_msg = CPL_MSG_SOURCE_REFUSED;
@@ -791,7 +793,7 @@ static void iba_audio_err(void*, unsigned short h, unsigned char) {
 static int ent_taken();   /* 0x80 is our source and another one has taken its place */
 static void iba_release_ack(void*, unsigned short h) {
     if (voice_result(1, h, 1) || prompt_result(1, h, 1)) return;
-    if (iba_event(CPL_OP_RELEASE, h, 1)) { clog_media("release answer, ok", 1); voice_media_released(); }
+    if (iba_event(CPL_OP_RELEASE, h, 1)) { clog_media("release answer, ok", 1); voice_media_released(); ent_back_due(); }
 }
 /* Releasing 0x80 while 0x31 or another source displaced it (or after the request that should have brought it back
  * was refused) may be refused: 0x80 is not ours then, so that is taken as released rather than leaving the player
@@ -955,6 +957,25 @@ static int ent_other_listed() {
     return hsct_has(g_ent_conns, g_ent_conns_n, CONN_ENT);
 }
 static int ent_taken() { return g_ent_seen && ent_listed() == 0; }
+/* The source that played before CarPlay (Bluetooth, radio, USB...): read from the table at the display start, just before
+ * 0x80 takes its place, and asked for again once 0x80 is released at the session's end (ent_back_tick). 0: none known. */
+static unsigned g_ent_prev = 0;
+static int g_ent_back = 0;                       /* 0 nothing to do, 1 to be asked for, 2 asked for, waits for the answer */
+static unsigned g_ent_back_h = 0;
+static long g_ent_back_ms = 0;
+/* The entertainment connection listed besides ours, 0 if there is none or the table cannot be read. */
+static unsigned ent_other_id() {
+    for (unsigned k = 0; k < g_ent_conns_n; ++k)
+        if (g_ent_conns[k] != CONN_ENT && hsct_has(&g_ent_conns[k], 1, CONN_ENT) == 1) return g_ent_conns[k];
+    return 0;
+}
+/* Before a display start. A start that comes before the last one's source is back keeps that one. */
+static void ent_prev_read() {
+    unsigned id = ent_other_id();
+    if (id || !g_ent_back) g_ent_prev = id;
+    g_ent_back = 0;
+    clog_val("audio source before CarPlay: connection (0 none)", (int)g_ent_prev);
+}
 static void hsct_subscribe(int need) {
     if ((g_hsct_on && g_hsct_vptr && g_ent_conns_n) || !g_iba_cm) return;
     if (!need && !g_logs) return;
@@ -2163,6 +2184,7 @@ struct NativeBackend {
             message(g_aux ? CPL_MSG_INPUT_FAILED : CPL_MSG_INPUT_NOT_READY);
             return false;
         }
+        ent_prev_read();
         hsct_log("display start, entertainment source");
         clog("audio: DRA300 decoder 3 over 0x80 (AuxIn DEC2), prompts on FABNavi under 0x58");
         return true;
@@ -2393,6 +2415,44 @@ static void display_prep(void* app) {
     clog_val("display prep: firmware check and listeners ok", ok);
     clog_val("display prep: 0x80 listed (1 released now, 0 not, -1 table not readable)", listed);
 }
+/* ---- the audio source before CarPlay, back after it ----
+ * Releasing 0x80 leaves the CIC without a source: the connection table is empty and AUX stays selected until the user
+ * picks one. The source that played before CarPlay is asked for with the call that asks for 0x80 (seen in a car:
+ * Bluetooth picked by hand lists the same connection again that was listed before CarPlay). HMI thread only.
+ * Only after a release the CIC confirmed, and only at the session's end. Not when another source was picked meanwhile
+ * (then that one is listed), not with Clamp R off (the car is being switched off), not while Android Auto runs. */
+static int clamp_is_off();
+static void ent_back_due() { if (g_ent_prev && !g_ent_back) g_ent_back = 1; }
+static int ent_back_result(unsigned h, int ok) {
+    if (g_ent_back != 2 || h != g_ent_back_h || pthread_self() != g_iba_tid) return 0;
+    g_ent_back = 0;
+    clog_val("audio source before CarPlay: answer, granted", ok);
+    return 1;
+}
+static void ent_back_tick(long now) {
+    if (!g_ent_back || !g_iba.ready || pthread_self() != g_iba_tid) return;
+    if (g_ent_back == 2) {
+        if ((unsigned long)(now - g_ent_back_ms) > 8000UL) { g_ent_back = 0; clog("audio source before CarPlay: no answer in 8 s"); }
+        return;
+    }
+    if (g_auto_player.active() || voice_in_flight() || prompt_in_flight()) return;
+    const char* no = !session_over() ? "the session goes on"
+                   : clamp_is_off() ? "Clamp R is off"
+                   : foreign_live() ? "another cicaalive runs"
+                   : ent_listed() != 0 ? "0x80 is still listed, or the table cannot be read"
+                   : ent_other_listed() != 0 ? "another source is on" : 0;
+    if (no) {
+        g_ent_back = 0;
+        char b[128]; unsigned n = put_str(b, 0, "audio source before CarPlay: not asked for, "); n = put_str(b, n, no); b[n] = 0; clog(b);
+        return;
+    }
+    if (!iba_before("request the audio source before CarPlay")) { g_ent_back = 0; return; }
+    typedef int (*Connection)(void*, unsigned short, unsigned short);
+    g_ent_back_h = iba_handle(); g_ent_back_ms = now; g_ent_back = 2;
+    int rc = ((Connection)iba_a(0x08b9d308UL))(iba_cm(CM_BUILD), (unsigned short)g_ent_back_h, (unsigned short)g_ent_prev);
+    clog_val("audio source before CarPlay: requested, connection", (int)g_ent_prev);
+    if (!rc) { g_ent_back = 0; clog("audio source before CarPlay: request not sent"); }
+}
 /* HMI thread: a display start. While 0x31 is ours the picture comes first and 0x80 after the release (voice_tick). */
 static void display_begin(NativeBackend& b, long now) {
     if (!g_auto_player.begin(b, 0, now)) return;
@@ -2500,6 +2560,7 @@ static void auto_tick(void* app) {
         voice_tick(app, now);
         prompt_tick(app, now);
         bg_tick(app, b, now);
+        ent_back_tick(now);
         dark_tick(now);
     }
     {   /* player ended: tell the poll thread */
@@ -2533,7 +2594,7 @@ static void auto_tick(void* app) {
     if (!g_cam) menu_hold(mono_ms());
     int voice = !abort && (voice_needs_tick() || prompt_needs_tick());
     pthread_mutex_lock(g_auto_mtx);
-    g_auto_need_tick = !g_auto_abort && (g_auto_player.active() || voice || g_v.begin_wait || g_rgb_pending);
+    g_auto_need_tick = !g_auto_abort && (g_auto_player.active() || voice || g_v.begin_wait || g_rgb_pending || g_ent_back);
     g_auto_phase_seen = g_auto_player.phase;
     pthread_mutex_unlock(g_auto_mtx);
 }
@@ -5130,6 +5191,7 @@ static int (*g_clamp_np_fn)(struct cpl_now_playing*) = 0;
 #endif
 static struct cpl_now_playing g_clamp_np;        /* the reader's copy: zero before its first use, kept between calls */
 static int clamp_busy() { return g_cp_busy && g_cp_busy(); }
+static int clamp_is_off() { return g_clamp_raw == CPL_CLAMP_R_OFF; }
 static int clamp_playing() {
     if (!g_clamp_np_fn) return 0;
     g_clamp_np_fn(&g_clamp_np);                  /* -1 (the writer holds it now): the last copy stands */
