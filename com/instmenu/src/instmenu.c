@@ -3,7 +3,8 @@
  *
  *   instmenu [cpl] [aa] [has-cpl] [has-aa]
  *                         the menu: "CIC MMI", under it the stick's version and whether the CIC
- *                         supports the plugins (codingtool reads REMOTE_HMI aktiv; read only),
+ *                         supports the plugins (codingtool reads REMOTE_HMI aktiv; read only; else
+ *                         "REMOTE_HMI Not Coded", or "REMOTE_HMI Not Read" with no answer),
  *                         and the running HmiMain is a build CarPlay has a profile for (instmenu_build.h;
  *                         else the menu is only Extract FS0 and Close, under "CIC Unsupported"),
  *                         then Install both (when the stick carries both plugins; Update both
@@ -1296,7 +1297,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     } else {
         if (rc < 0) say("build: HmiMain's libraries not readable (code %d)", rc);
         say("build: CarPlay has no profile for this HmiMain: only Extract FS0 and Close");
-        support = IM_SUPPORT_NO;
+        support = IM_SUPPORT_BUILD;
         nmain = unsupported_menu_build(mainv);
     }
     if ((rc = im_layout_read(&k.io, base, &k.l, &which)) != IM_OK) {

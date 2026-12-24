@@ -22,9 +22,10 @@
  * T_SUPPORT_* */
 #define T_VERSION "v" IM_VERSION
 #define T_SUPPORT_YES "CIC Supported"  /* codingtool reads REMOTE_HMI aktiv */
-#define T_SUPPORT_NO "CIC Unsupported" /* codingtool reads another value, or CarPlay has no profile for the HmiMain build */
+#define T_SUPPORT_NO "REMOTE_HMI Not Coded" /* codingtool reads another value: the coding, not the build */
 #define T_SUPPORT_UNKNOWN                                                      \
-  "CIC Unsupported" /* no codingtool, or an answer it does not give */
+  "REMOTE_HMI Not Read" /* no codingtool, or an answer it does not give */
+#define T_SUPPORT_BUILD "CIC Unsupported" /* CarPlay has no profile for the HmiMain build */
 #define T_SUPPORT_UPDATE "CIC Update Required" /* the HmiMain build cannot load plugins (no libAppFramework.A.so) */
 #define T_INSTALL_BOTH "Install both"
 #define T_UPDATE_BOTH "Update both" /* both plugins are on the CIC */

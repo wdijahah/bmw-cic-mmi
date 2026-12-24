@@ -5,8 +5,9 @@ turn the iDrive knob to choose **Install both**, **Install CarPlay**, **Install 
 **Close**, and press to confirm. A progress bar follows each plugin's install, then the CIC restarts once.
 
 Under the title the menu shows the stick's version and **CIC Supported** when the CIC's own `codingtool` reads
-`REMOTE_HMI` aktiv (HmiMain loads plugins only then), else **CIC Unsupported** (another value, or no answer from
-`codingtool`). The menu only reads the coding; code the CIC as the main README says.
+`REMOTE_HMI` aktiv (HmiMain loads plugins only then), **REMOTE_HMI Not Coded** when it reads another value, and
+**REMOTE_HMI Not Read** when `codingtool` gives no answer it knows. The menu only reads the coding; code the CIC as the
+main README says. Older sticks show **CIC Unsupported** for both, and still offer the install.
 
 The menu also checks the running HmiMain against the builds CarPlay supports, the way the plugin does (the build
 profiles in `cpl/src/plugin/iba_profiles.h`, their code fingerprints read from HmiMain). On a build that is not
