@@ -132,7 +132,10 @@
 #define CPL_AUTO_MAX_FAILS                                                     \
   2 /* automatic starts in a row without a picture -> paused */
 #define CPL_USB_AGAIN_MAX                                                      \
-  3 /* automatic Connects after a USB hang, per CIC start */
+  3 /* automatic Connects after a USB hang, in a row */
+#define CPL_USB_AGAIN_OK_MS                                                    \
+  300000 /* a session that ended this long after its first picture: the count \
+            starts again */
 #define CPL_USB_AGAIN_GIVE_UP_MS 30000
 /* Clamp R on after the session it ended: the automatic Connect is given up this long after (the old session's close
  * and the cooldown come first). */

@@ -2741,7 +2741,7 @@ static volatile int g_ao_need_unplug = 0; /* a session ran: wait until the phone
 /* USB hung in a session that had shown its picture: ao_thread connects again once, whatever Auto-open says (libcicplay
  * restarts io-usb in that Connect). Connect or Disconnect ends the wish. */
 static volatile int g_usb_again = 0;
-static volatile int g_usb_agains = 0;     /* such reconnects since the CIC started */
+static volatile int g_usb_agains = 0;     /* such reconnects in a row (CPL_USB_AGAIN_OK_MS) */
 static volatile long g_usb_again_ms = 0;
 /* The Wi-Fi dongle was unplugged in a session (not Disconnect): once it is back within CPL_DONGLE_AGAIN_MS and has
  * stayed CPL_DONGLE_SETTLE_MS (it re-enumerates while it starts), ao_thread connects again, whatever Auto-open says.
@@ -3151,6 +3151,8 @@ static void* cp_poll_thread(void*) {
     status_show(app, rs[0] ? rs : snap(g_cp_status(), st, sizeof st));
     g_ao_last_end = mono_ms();
     g_ao_need_unplug = 1;
+    /* Only hangs in quick succession (a dead link) use up the reconnects: a session that worked starts the count again. */
+    if (pic_ms && (unsigned long)(g_ao_last_end - pic_ms) >= (unsigned long)CPL_USB_AGAIN_OK_MS) g_usb_agains = 0;
     if (g_cp_usb_hung && g_cp_usb_hung()) {
         clog_val("USB hung in this session; reconnects so far", g_usb_agains);
         if (g_session_shown && !g_bye && g_usb_agains < CPL_USB_AGAIN_MAX) { g_usb_again_ms = g_ao_last_end; g_usb_again = 1; }
