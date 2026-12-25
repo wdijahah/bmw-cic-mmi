@@ -15,6 +15,8 @@
 #         never touched. When the CIC's persistency directory has no 00170001.swt (SVS FSC marker), nosvs.on is
 #         created automatically (empty; auxsrc nosvs points the speech check at nosvs.on itself) unless the stick
 #         provides its own CPLSET/nosvs.on.
+#   HDD   /mnt/hbdebug/cpl/settings.txt : CarPlay's own (src/common/cpl_settings.h), never written here. The stick's
+#         maxfps.txt, name.txt, drive.txt, offdelay.txt and popups.on go to the CIC as files, and CarPlay puts them into it.
 # The AirPlay/lockdown state in /mnt/hbdebug/cpl/state is never touched.
 
 # Switch files the stick sets. logs.on, name.txt, drive.txt, buttons.txt, offdelay.txt, popups.on and apnnav.on are
@@ -26,7 +28,36 @@
 # the install menu's Config, whose choice a stick without it keeps.
 CPL_SET_ONLY="logs.on name.txt drive.txt buttons.txt offdelay.txt popups.on apnnav.on"
 CPL_SWITCHES="nosvs.on"
+# The files CarPlay takes over into settings.txt, and their keys there.
+CPL_STORED="maxfps.txt=fps drive.txt=drive offdelay.txt=offdelay_s popups.on=popups dark.txt=dark name.txt=name"
 [ -f "$USB/CPLSET/switches.list" ] && CPL_SWITCHES="$CPL_SWITCHES $(cat "$USB/CPLSET/switches.list")"
+
+# STORED: the line settings.txt has for the file $1, KEY: its key there; empty when it has none, or a newer choice waits in
+# the file itself.
+cpl_stored() {
+    STORED=
+    KEY=
+    [ -f "$CDIR/settings.txt" ] && [ ! -f "$CDIR/$1" ] || return 0
+    for K in $CPL_STORED; do
+        [ "${K%%=*}" = "$1" ] || continue
+        KEY=${K#*=}
+        while IFS= read -r L || [ -n "$L" ]; do
+            case "$L" in *"$KEY"*=*) STORED=$L && break ;; esac
+        done <"$CDIR/settings.txt"
+    done
+}
+
+# cpl_stick FILE: the stick's CPLSET/FILE goes to the CIC, unless settings.txt says the same already.
+cpl_stick() {
+    cpl_stored "$1"
+    if [ -n "$STORED" ]; then
+        W=
+        IFS= read -r W <"$USB/CPLSET/$1"
+        [ "$1" = popups.on ] && W=1
+        [ "$KEY=$W" = "$STORED" ] && echo "SAME $1 (settings.txt)" && return 0
+    fi
+    inst "$USB/CPLSET/$1" "$CDIR/$1" 644
+}
 
 cpl_switches() {
     AUTO_NOSVS=0
@@ -48,7 +79,7 @@ cpl_switches() {
     fi
     for N in $CPL_SET_ONLY; do
         [ -f "$USB/CPLSET/$N" ] || continue
-        inst "$USB/CPLSET/$N" "$CDIR/$N" 644 && echo "SWITCH_SET $N"
+        cpl_stick "$N" && echo "SWITCH_SET $N"
     done
     for N in $CPL_SWITCHES; do
         case "$N" in */* | .* | -*)
@@ -57,12 +88,21 @@ cpl_switches() {
             ;;
         esac
         if [ -f "$USB/CPLSET/$N" ]; then
-            inst "$USB/CPLSET/$N" "$CDIR/$N" 644 || echo "SWITCH_FAILED $N"
+            cpl_stick "$N" || echo "SWITCH_FAILED $N"
             echo "SWITCH_SET $N"
         elif [ "$N" = nosvs.on ] && [ "$AUTO_NOSVS" = 1 ]; then
             continue
-        elif [ -f "$CDIR/$N" ]; then
-            rm -f "$CDIR/$N" && echo "SWITCH_REMOVED $N (not on stick)"
+        else
+            if [ -f "$CDIR/$N" ]; then
+                rm -f "$CDIR/$N" && echo "SWITCH_REMOVED $N (not on stick)"
+            fi
+            # Stored: CarPlay takes a file without a usable value (popups.on: "off") for the default.
+            cpl_stored "$N"
+            if [ -n "$STORED" ]; then
+                W=
+                [ "$N" = popups.on ] && W=off
+                echo "$W" >"$CDIR/$N" && echo "SWITCH_DEFAULT $N (not on stick)"
+            fi
         fi
     done
     if [ "$AUTO_NOSVS" = 1 ] && [ ! -f "$USB/CPLSET/nosvs.on" ]; then

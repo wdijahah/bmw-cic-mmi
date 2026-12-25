@@ -1,5 +1,5 @@
-/* The car's name as the phone shows it: CPL_NAME, or the first line of CPL_NAME_TXT ("My BMW"), which
- * a stick's CPLSET/name.txt puts on the car. */
+/* A name in the first line of a text file: the car's, from a stick's CPLSET/name.txt (cpl_settings.h), and the exit
+ * icon's label. */
 #ifndef CPL_NAME_H
 #define CPL_NAME_H
 #include <stddef.h>

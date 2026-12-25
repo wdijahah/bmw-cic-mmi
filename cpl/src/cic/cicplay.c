@@ -65,7 +65,7 @@
 #include "file_writer.h"
 #include "gps_time.h"
 #include "input_latency.h"
-#include "cpl_name.h"
+#include "cpl_settings.h"
 #include "cpl_oem_icon.h"
 #include "iap2/iap2.h"
 #include "cpl_meta_iap2.h"
@@ -236,7 +236,7 @@ static volatile int g_rgb_offered = 0;
 static const char *car_name(void)
 {
     static char name[CPL_NAME_MAX];
-    cpl_name_read(CPL_NAME_TXT, CPL_NAME, name, sizeof(name));
+    cpl_settings_name(name);
     return name;
 }
 
@@ -2043,28 +2043,12 @@ static void *worker(void *arg)
     ac.storage_dir = CPL_STATE_DIR;
     ac.width_px = CPL_WIDTH;
     ac.height_px = CPL_HEIGHT;
-    ac.max_fps = CPL_FPS;
-    {
-        char word[16];
-        FILE *f = fopen(CPL_DARK_TXT, "r");
-        int n = f ? (int)fread(word, 1, sizeof(word), f) : 0;
-        if (f)
-            fclose(f);
-        ac.automatic_look = dark_mode_of(word, n) != DARK_NEVER;
-        if (!ac.automatic_look)
-            g_night = -1;          /* what an earlier session was told is not for this one */
-        LOGI(TAG, "dark mode: %s", ac.automatic_look ? "on" : "never");
-    }
-    {
-        FILE *f = fopen(CPL_FPS_TXT, "r");
-        int v = 0;
-        if (f) {
-            if (fscanf(f, "%d", &v) == 1 && v >= 5 && v <= 60)
-                ac.max_fps = v;
-            fclose(f);
-        }
-        LOGI(TAG, "maxFPS offered: %d%s", ac.max_fps, f ? " (" CPL_FPS_TXT ")" : "");
-    }
+    ac.max_fps = cpl_settings_get(CPL_SET_FPS);
+    LOGI(TAG, "maxFPS offered: %d", ac.max_fps);
+    ac.automatic_look = cpl_settings_get(CPL_SET_DARK) != DARK_NEVER;
+    if (!ac.automatic_look)
+        g_night = -1;              /* what an earlier session was told is not for this one */
+    LOGI(TAG, "dark mode: %s", ac.automatic_look ? "on" : "never");
     ac.media_output_latency_us = CPL_MEDIA_LATENCY_US;
     LOGI(TAG, "media outputLatencyMicros offered: %d", ac.media_output_latency_us);
     ac.view_areas[0].x = 0;
@@ -2096,19 +2080,8 @@ static void *worker(void *arg)
      * (declaring touch alongside knob causes directional pushes to pan maps instead of moving focus). */
     ac.knob_primary = true;
     LOGI(TAG, "display offered knob-only (features knobs, no touchscreen)");
-    {
-        FILE *f = fopen(CPL_DRIVE_TXT, "r");
-        int v = 0;
-        if (f) {
-            if (fscanf(f, "%d", &v) != 1 || v < 0 || v > 1) {
-                LOGW(TAG, CPL_DRIVE_TXT " ignored: want 0 (LHD) or 1 (RHD)");
-                v = 0;
-            }
-            fclose(f);
-        }
-        ac.right_hand_drive = v == 1;
-        LOGI(TAG, "drive side offered as %s%s", v ? "RHD" : "LHD", f ? " (" CPL_DRIVE_TXT ")" : "");
-    }
+    ac.right_hand_drive = cpl_settings_get(CPL_SET_DRIVE) == 1;
+    LOGI(TAG, "drive side offered as %s", ac.right_hand_drive ? "RHD" : "LHD");
     /* A hung USB (the cable's session ended that way) is put right by the wired open, never by the wireless one. Not when
      * the phone was unplugged since and the dongle took its place: then only io-usb's list still has the phone. Only what
      * the dongle's watch has seen (Auto-open): a new connection to an io-usb that is stuck may never be closed again. */

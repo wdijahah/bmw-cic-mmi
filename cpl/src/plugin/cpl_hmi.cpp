@@ -710,7 +710,7 @@ static void visible_event(int vis) {
 #include "hsct_resolve.h"
 #include "../bt/bt_phones.h"
 extern "C" {
-#include "../common/cpl_name.h"
+#include "../common/cpl_settings.h"
 }
 #include "cpl_clamp.h"
 /* HmiMain build profile (iba_profiles.h). 0 until iba_profile_select() found one;
@@ -1377,7 +1377,7 @@ static void cam_event(void* app, unsigned e) {
 static int menu_hide() {
     if (!g_menu_hidden) {
         g_menu_hidden = 1; g_menu_idx = -1;
-        g_hmi_alpha = file_exists(CPL_POPUPS_ON) ? 255 : 0;
+        g_hmi_alpha = cpl_settings_get(CPL_SET_POPUPS) ? 255 : 0;
         if (g_hmi_alpha) clog("popups.on: HMI menu layer kept over CarPlay");
         if (g_iba_mgr) {
             int i = menu_find_layer();
@@ -1592,7 +1592,7 @@ static const char* rgb_begin() {
     if (rc != 0) return CPL_MSG_PIC_SETUP_FAILED;
     g_rgb_active = 1; g_rgb_pending = 0;   /* shown at the first DSP picture */
     /* libcicplay's own show puts up {29}, without the HMI: with popups.on our job shows the picture, with {0x100} */
-    if (g_cp_l1_arm && file_exists(CPL_POPUPS_ON)) clog("L1: popups.on: our next job shows the first picture (libcicplay's own show not armed)");
+    if (g_cp_l1_arm && cpl_settings_get(CPL_SET_POPUPS)) clog("L1: popups.on: our next job shows the first picture (libcicplay's own show not armed)");
     else if (g_cp_l1_arm) clog_val("L1: libcicplay shows the first picture itself (0 armed, -1 our next job does)", g_cp_l1_arm(&l1_auto));
     return 0;
 }
@@ -3953,21 +3953,6 @@ static void dark_tick(long now) {
         dark_decide();
     }
 }
-/* The saved choice (CPL_DARK_TXT; none or unreadable: never). */
-static int dark_file() {
-    char t[16]; int f = open(CPL_DARK_TXT, 0 /* O_RDONLY */), n = f < 0 ? 0 : read(f, t, sizeof t);
-    if (f >= 0) close(f);
-    return dark_mode_of(t, n < 0 ? 0 : n);
-}
-/* Written beside the old one first: a power cut leaves one or the other. */
-static int dark_save(int mode) {
-    const char* w = dark_word(mode); int n = 0, ok;
-    while (w[n]) ++n;
-    int f = open(CPL_DARK_TXT ".new", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (f < 0) return 0;
-    ok = write(f, w, n) == n; fsync(f); close(f);
-    return ok && rename(CPL_DARK_TXT ".new", CPL_DARK_TXT) == 0;
-}
 /* The choice as it is saved now. Without a session, and in one that began with never (the phone was not offered a dark
  * look), it counts from the next Connect (dark_install reads it then). */
 static void dark_set(int mode) {
@@ -3981,7 +3966,7 @@ static void dark_install(void* self) {
         DarkSignal& s = g_dark_s[k];
         s.raw = -2; s.last = -1; s.pushed = s.refused = 0; s.ask = 0; s.told = 0;
     }
-    g_dark_mode = dark_file();
+    g_dark_mode = cpl_settings_get(CPL_SET_DARK);
     g_dark_told = g_dark_mode != DARK_NEVER;
     if (!g_dark_told) { clog("dark mode: never"); return; }
     clog_val("dark mode: chosen (1 with the lights, 2 at night, 3 always)", g_dark_mode);
@@ -4663,7 +4648,7 @@ static void fs_hook(int i, int part, void* obj, void* a, void* b, void* c) {
     void* self = fs_self(part, obj);
     switch (i) {
     case FS_LAYOUT: fs_call(i, part, obj, a, b, c, 0); fs_hide(self); break;
-    case FS_LOAD: fs_call(i, part, obj, a, b, c, file_exists(CPL_POPUPS_ON)); break;
+    case FS_LOAD: fs_call(i, part, obj, a, b, c, cpl_settings_get(CPL_SET_POPUPS)); break;
     case FS_ALPHA:
         fs_call(i, part, obj, a, b, c, 0);
         if (g_fs.on && self == g_fs.hidden) fs_pictures_alpha(self, 0);   /* the call has just given them the peer's */
@@ -4769,7 +4754,7 @@ static void fs_request(int on) {
 static void fs_off() { if (g_fs.on) fs_request(0); }
 /* Only with a session: without one page 410 is the plugin's own page and needs its frame (and MENU alone would leave). */
 static void fs_visible(int vis) {
-    if (vis == 1 && !g_fs.on && g_cp_polling && file_exists(CPL_POPUPS_ON)) fs_request(1);
+    if (vis == 1 && !g_fs.on && g_cp_polling && cpl_settings_get(CPL_SET_POPUPS)) fs_request(1);
     else if (vis == 0 && g_fs.on) fs_request(0);
 }
 static int tui_key_hook(void* self, unsigned key, int pressed, int is_long, int* steps) {
@@ -5436,7 +5421,7 @@ static void gps_restore() {
  * HmiMain's CPxyVehicle::CClampStatus handler (vtable slot 8) is hooked for the plugin's life, sessions or not. HmiMain's
  * handler runs first; a status it took (message type 0x0c, the property valid) gives Clamp R, the int after the property's
  * first field (layout prop_data + 4: +0x80, +0x1b8 on B0909-500-0920E; the same handler on every build).
- * Clamp R off starts the delay (offdelay.txt, read at each Connect): the phone is paused if it plays (Pause, not the
+ * Clamp R off starts the delay (offdelay_s in settings.txt, read at each Connect): the phone is paused if it plays (Pause, not the
  * toggle, and only when its Now Playing says playing), and Clamp R on within it plays what was paused and keeps the
  * session. At its end the session ends as Disconnect does (the access point and Bluetooth go with it). With no delay it
  * ends at once. In a call nothing happens until the call is over; then the delay starts. The delay is counted on the
@@ -5486,13 +5471,9 @@ static int pause_playing_locked(int allow_unknown) {
     if (!g_clamp_np.valid) return allow_unknown;
     return g_clamp_np.state == CPL_PLAY_PLAYING;
 }
-/* offdelay.txt: at each Connect and Disconnect, and when the hook goes in. */
+/* At each Connect and Disconnect, and when the hook goes in. */
 static void clamp_delay_load() {
-    char b[16]; int n = 0;
-    int fd = open(CPL_OFF_DELAY_TXT, 0 /* O_RDONLY */, 0);
-    if (fd >= 0) { n = read(fd, b, sizeof b - 1); close(fd); }
-    b[n > 0 ? n : 0] = 0;
-    int s = cpl_clamp_delay_s(fd >= 0 && n > 0 ? b : 0, CPL_OFF_DELAY_DEFAULT_S, CPL_OFF_DELAY_MAX_S);
+    int s = cpl_settings_get(CPL_SET_OFF_DELAY);
     if (g_clamp_delay_ms != s * 1000L) clog_val("Clamp R: disconnect delay (s)", s);
     g_clamp_delay_ms = s * 1000L;
 }
@@ -6155,7 +6136,7 @@ static int ao_set(int on) {
 }
 /* ---------------- Settings button and its page (CPPlugin.xml 520..526, 550..561, 566, 600..606) ---------------- */
 /* Main page: Settings (action 520) opens page 600 with its actionEvent (triggerEvent, as page 410 is): Logging (521)
- * Auto-open (522) and CIC messages (526, popups.on), one press on or off, Dark mode (525, "Dark mode: <choice>"), which opens the "Dark mode" page,
+ * Auto-open (522) and CIC messages (526, popups in settings.txt), one press on or off, Dark mode (525, "Dark mode: <choice>"), which opens the "Dark mode" page,
  * and a note that is only there when a change could not be saved. The rows switched by a press are
  * BMW's checkboxes: model is a raBoolModel, the tick, textModel the text. HmiMain does not move the tick on a press, it
  * only shows the model, so the tick is what this code last sent: how the setting really is. The page's title is its
@@ -6195,7 +6176,7 @@ static void set_send(void* app) {
     n = cpl_set_put(b, n, sizeof b, CPL_S_AUTO, g_lang);
     b[set_auto_why(b, n, sizeof b)] = 0;
     ui(app, SET_M_AUTO, b);
-    n = set_tick(app, SET_T_POPUPS, file_exists(CPL_POPUPS_ON), b, sizeof b);
+    n = set_tick(app, SET_T_POPUPS, cpl_settings_get(CPL_SET_POPUPS), b, sizeof b);
     b[cpl_set_put(b, n, sizeof b, CPL_S_POPUPS, g_lang)] = 0;
     ui(app, SET_M_POPUPS, b);
     n = tr_append(b, 0, sizeof b, CPL_MSG_DARK_ROW);
@@ -6242,19 +6223,18 @@ static void dark_page(void* app) {
 /* CPPlugin.so: the page is shown (CPL_DARK_SHOW), or a radio button was pressed (DARK_*). */
 static void hmi_on_dark(void* app, int what) {
     if (what >= 0 && what < DARK_MODES) {
-        int ok = dark_save(what);
+        int ok = cpl_settings_set(CPL_SET_DARK, what) == 0;
         clog_val("dark mode chosen (0 never, 1 with the lights, 2 at night, 3 always)", what);
         if (!ok) clog("dark mode: could not be saved");
     }
-    dark_set(dark_file());   /* what is saved: the choice, or the one before if it could not be */
+    dark_set(cpl_settings_get(CPL_SET_DARK));   /* what is saved: the choice, or the one before if it could not be */
     dark_page(app);
     if (g_set_shown) set_show(app);   /* Settings' Dark mode row */
 }
-/* CIC messages: popups.on made or removed. It is read each time CarPlay's picture is shown, which it is not while the
+/* CIC messages (popups in settings.txt). It is read each time CarPlay's picture is shown, which it is not while the
  * Settings page is, so a session that is running follows when CarPlay is back on screen. 1 ok, 0 it stays as it is. */
 static int popups_set(int on) {
-    if (on) touch(CPL_POPUPS_ON, 1); else unlink(CPL_POPUPS_ON);
-    if (file_exists(CPL_POPUPS_ON) != on) return 0;
+    if (cpl_settings_set(CPL_SET_POPUPS, on) != 0) return 0;
     clog(on ? "CIC messages over CarPlay on" : "CIC messages over CarPlay off");
     return 1;
 }
@@ -6263,7 +6243,7 @@ static int popups_set(int on) {
 static int set_action(void* app, int i) {
     if (i == 0) {
         set_read();
-        dark_set(dark_file());
+        dark_set(cpl_settings_get(CPL_SET_DARK));
         g_set_auto = !ao_is_off(); g_set_failed = 0; g_set_shown = 1;
         set_show(app);
         host_trigger(app, SET_EV_PAGE);
@@ -6277,8 +6257,8 @@ static int set_action(void* app, int i) {
         return 0;
     }
     if (i == 4) {                 /* CIC messages */
-        g_set_failed = !popups_set(!file_exists(CPL_POPUPS_ON));
-        if (g_set_failed) clog("settings: popups.on NOT written");
+        g_set_failed = !popups_set(!cpl_settings_get(CPL_SET_POPUPS));
+        if (g_set_failed) clog("settings: popups NOT written");
         set_show(app);
         return 0;
     }
@@ -6372,7 +6352,7 @@ static void add_show(void* app) {
     char name[CPL_NAME_MAX], t[400];
     const char* f = g_add == ADD_WAIT ? CPL_MSG_ADD_WAIT : g_add == ADD_AGAIN ? CPL_MSG_ADD_AGAIN
                   : g_add == ADD_BUSY ? CPL_MSG_ADD_BUSY : CPL_MSG_ADD_STEPS;
-    cpl_name_read(CPL_NAME_TXT, CPL_NAME, name, sizeof name);
+    cpl_settings_name(name);
     unsigned n = 0;   /* f with its one %s (or none) filled; the texts and a name fit t */
     for (; *f && !(f[0] == '%' && f[1] == 's'); ++f) t[n++] = *f;
     if (*f) { n = put_str(t, n, name); n = put_str(t, n, f + 2); }
@@ -6602,7 +6582,7 @@ extern "C" const cpl_hmi_ops* cicplay_hmi_bind(const cpl_hmi_host* host) {
     iba_capture_pu();
     meta_hmi_bind();
     /* without popups.on nothing of HmiMain's is patched */
-    if (!g_fs.looked && file_exists(CPL_POPUPS_ON)) fs_lookup();
+    if (!g_fs.looked && cpl_settings_get(CPL_SET_POPUPS)) fs_lookup();
 #else
     if (!g_iba_marshal_ok) iba_capture_pu();
 #endif

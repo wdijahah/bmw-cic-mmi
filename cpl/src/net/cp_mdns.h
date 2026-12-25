@@ -2,7 +2,7 @@
  * Minimal mDNS / Bonjour responder (RFC 6762 / 6763) for wireless CarPlay.
  *
  * Advertises _airplay._tcp.local. with the accessory's instance name (exact
- * car name from CPL_NAME_TXT), sanitized .local. hostname, SRV port, A/AAAA
+ * car name from settings.txt), sanitized .local. hostname, SRV port, A/AAAA
  * records, and CarPlay TXT keys (deviceid, features, flags, model, srcvers,
  * pi, pk, protovers, vv, pw).
  *

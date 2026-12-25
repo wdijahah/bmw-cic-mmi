@@ -88,7 +88,6 @@
  * new CPL_HMI_CORE since the marker, counts as a crash: the marker stays, and
  * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
-#define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: never */
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */
@@ -256,10 +255,7 @@
 #define CPL_PTT_STOCK CPL_DIR "/ptt_stock.bin"
 
 /* Accessory identity sent in iAP2 IdentificationInformation. */
-#define CPL_NAME "BMW CIC" /* without CPL_NAME_TXT */
-#define CPL_NAME_TXT                                                           \
-  CPL_DIR "/name.txt" /* first line = the name the phone shows, e.g. "My BMW"  \
-                         (1..31 ASCII characters) */
+#define CPL_NAME "BMW CIC" /* without a name in settings.txt (cpl_settings.h) */
 #define CPL_MODEL "CIC HIGH"
 #define CPL_MANUFACTURER "bmw-cic-carplay"
 
@@ -277,20 +273,14 @@
 #define CPL_WIDE_MM_W 209
 #define CPL_WIDE_MM_H 78
 /* maxFPS offered to the phone. 10 leaves headroom for the DM642 decoder so the
- * DSP does not saturate on complex frames. CPL_FPS_TXT (a number 5..60)
+ * DSP does not saturate on complex frames. fps in settings.txt (5..60)
  * replaces it. */
 #define CPL_FPS 10
-#define CPL_FPS_TXT CPL_DIR "/maxfps.txt"
 /* outputLatencyMicros declared in /info for the media streams (100 "media",
  * 102). 0 as DiPlay and Apple's receiver SDK stub declare, although the DRA300
  * path adds its 200 ms FIFO, up to 147 ms with the DSP (pull) and the DSP's own
  * buffer (not measured). What iOS does with a non-zero value is not known. */
 #define CPL_MEDIA_LATENCY_US 0
-
-/* Switch: with popups.on (CIC messages on the Settings page, or CPLSET on the stick) the HMI menu layer (cid 256) stays, while CarPlay is shown, in the
- * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
- * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
-#define CPL_POPUPS_ON CPL_DIR "/popups.on"
 
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
  * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
@@ -340,15 +330,8 @@
  * deflection; 0, 0 = let go. It stays until the next IN_TILT (the wheel and
  * buttons carry it). 0, 0 is taken even when the queue is full. */
 #define CICPLAY_IN_TILT 2
-/* Which side the driver sits on, told to the phone in /info's rightHandDrive at
- * session start (iOS puts CarPlay's dock on the driver's side). One digit: 0
- * LHD, 1 RHD; missing or anything else = 0. Set from the stick
- * (CPLSET/drive.txt), read by libcicplay at each Connect. */
-#define CPL_DRIVE_TXT CPL_DIR "/drive.txt"
-/* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; the phone is paused
- * meanwhile and plays again if the car comes back on. No file: 5. Set by the install menu's Config (Disconnect delay)
- * and from the stick (CPLSET/offdelay.txt), read at each Connect. */
-#define CPL_OFF_DELAY_TXT CPL_DIR "/offdelay.txt"
+/* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, in steps of 5 (offdelay_s in
+ * settings.txt); the phone is paused meanwhile and plays again if the car comes back on. */
 #define CPL_OFF_DELAY_DEFAULT_S 5
 #define CPL_OFF_DELAY_MAX_S 30
 /* Configurable button-hook mappings (key=action per line, cpl_buttons.h). Set

@@ -33,7 +33,8 @@ the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTA
   disconnects (the phone is paused meanwhile, and plays again if the car comes back on in time). Press it, turn the
   knob (left -, right +) from 0 to 30 s in steps of 5, and press again to confirm. Writes
   `/mnt/hbdebug/cpl/offdelay.txt` and `CPLSET/offdelay.txt` on the stick, whose copy CarPlay's install puts on the CIC.
-  Without the file it is 5 s; 0 disconnects at once.
+  Without a choice it is 5 s; 0 disconnects at once.
+  CarPlay moves both files' values on the CIC into its `settings.txt`, where the menu then reads them.
 - **ASN nav prompts: ON / OFF** (shown when CarPlay is installed or on the stick, on Asian CICs with `/usr/bin/apnnav`
   or whenever `apnnav.on` is already present) — toggles `/mnt/hbdebug/cpl/apnnav.on` and mirrors it in
   `CPLSET/apnnav.on` on the stick. Off by default; enables the experimental in-RAM `apnnav` patch for CarPlay

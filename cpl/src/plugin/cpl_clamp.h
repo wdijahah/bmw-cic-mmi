@@ -85,18 +85,4 @@ static int cpl_clamp_off(const CplClamp* c) { return c->known && !c->on; }
 /* Connect or Disconnect pressed: the user decides from here on; nothing is ended or connected for an earlier Clamp R. */
 static void cpl_clamp_user(CplClamp* c) { c->held = 0; c->waiting = 0; c->ended = 0; }
 
-/* The delay in offdelay.txt's text: whole seconds, 0 to max_s in steps of 5 (rounded down to one); anything else (no
- * file: text 0) is def_s. */
-static int cpl_clamp_delay_s(const char* text, int def_s, int max_s) {
-    int v = 0, digits = 0;
-    if (!text) return def_s;
-    while (*text == ' ' || *text == '\t') ++text;
-    while (*text >= '0' && *text <= '9' && digits < 4) { v = v * 10 + (*text++ - '0'); ++digits; }
-    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') ++text;
-    if (!digits || *text || v > max_s) return def_s;
-    digits = v;                                  /* v rounded down to a step of 5, without a division (SH4 libgcc) */
-    while (digits >= 5) digits -= 5;
-    return v - digits;
-}
-
 #endif

@@ -107,8 +107,8 @@ If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_h
 
 **Apple CarPlay > Settings > Dark mode** sets when CarPlay is dark. The row shows the choice ("Dark mode: Never") and
 opens a page of four BMW radio buttons, the chosen one marked. A choice applies at once; only in a session that began
-with "Never" it applies from the next Connect. It is kept in `/mnt/hbdebug/cpl/dark.txt`, which the installer never
-touches; if it cannot be written, the mark stays on the choice before.
+with "Never" it applies from the next Connect. It is kept in `/mnt/hbdebug/cpl/settings.txt` (see
+[below](#settingstxt)), and the installer never changes it; if it cannot be written, the mark stays on the choice before.
 
 - **Never** (default): CarPlay looks as it did without this setting.
 - **With lights on**: while the dipped beam is on, also in daylight when it rains.
@@ -124,11 +124,11 @@ The CarPlay page has four buttons, Connect, Disconnect, Phones and **Settings**,
 the **Dark mode** row (see [Dark mode](#dark-mode)): pushing a checkbox row switches it on or off, and the page stays
 open. Back goes to the CarPlay page:
 
-| Row | File in `/mnt/hbdebug/cpl` | Takes effect |
+| Row | In `/mnt/hbdebug/cpl` | Takes effect |
 | --- | --- | --- |
 | Logging | `logs.on` (on) | `plugin.log` at once, the session's logs (`cicplay.log` and the rest) from the next Connect |
 | Auto-open | `autostart.off` (off) | at once |
-| CIC messages | `popups.on` (on) | the next time CarPlay is shown (see [below](#cic-messages-over-carplay)) |
+| CIC messages | `popups=1` in `settings.txt` (on) | the next time CarPlay is shown (see [below](#cic-messages-over-carplay)) |
 
 The tick is how the setting really is: if its file cannot be written or removed, the setting and its tick stay as they
 were and the line under the rows says "Not saved". If auto-open cannot run, its row says why: "Auto-open (crash)",
@@ -143,6 +143,24 @@ only shows the model. The blank line and the "Not saved" line are labels with pr
 pages, so the knob passes over them. The page's title is its hmiState's `textModel`, so it can be translated, with the English title in
 `text`. The texts and ticks come from libcicplay.so, which the Settings button loads as Connect does; should HmiMain lack
 that `updateModel`, a row that is on has a `*` before its name.
+
+### settings.txt
+
+What is chosen is kept in one file, `/mnt/hbdebug/cpl/settings.txt`, one `key=value` a line. A key that is missing or has
+a value it cannot have has its default. Lines CarPlay does not know stay as they are.
+
+| Key | Values | Default | File on the stick (`CPLSET/`) |
+| --- | --- | --- | --- |
+| `fps` | 5 to 60 | 10 (the stick as built sets 25) | `maxfps.txt` |
+| `drive` | 0 LHD, 1 RHD | 0 | `drive.txt` |
+| `offdelay_s` | 0 to 30, in steps of 5 | 5 | `offdelay.txt` |
+| `popups` | 0, 1 | 0 | `popups.on` (there: 1) |
+| `dark` | `never`, `lights`, `night`, `always` | `never` | none |
+| `name` | 1 to 31 ASCII characters | BMW CIC | `name.txt` |
+
+The stick still sets them with its own files, which the installer puts in `/mnt/hbdebug/cpl`. When CarPlay next reads its
+settings it moves what they say into `settings.txt` and deletes them; so it does with the files an older version left there.
+`logs.on`, `autostart.off`, `nosvs.on`, `apnnav.on` and `buttons.txt` stay files of their own.
 
 ## CIC messages over CarPlay
 

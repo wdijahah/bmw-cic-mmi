@@ -18,7 +18,7 @@ struct cp_wireless;
 struct cp_mdns_extra;
 
 struct cp_wireless_cfg {
-    const char *name;           /* car_name() from CPL_NAME_TXT (1..31 ASCII) */
+    const char *name;           /* car_name() from settings.txt (1..31 ASCII) */
     const char *fw_dir;         /* e.g. /mnt/hbdebug/cpl/fw */
     const char *state_dir;      /* e.g. /mnt/hbdebug/cpl/state */
     uint8_t channel;            /* 0 -> 36 (5 GHz non-DFS) */
