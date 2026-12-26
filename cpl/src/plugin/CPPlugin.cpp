@@ -1216,6 +1216,7 @@ static void* ao_thread(void*) {
        throw that gain away. */
     int delay = early == EARLY_REQUESTED ? CPL_AUTO_EARLY_DELAY_S : CPL_AUTO_DELAY_S;
     for (int i = 0; i < delay && !g_ao_quit; ++i) {
+        if (i >= CPL_AUTO_EARLY_DELAY_S && sh_file_exists(CPL_MEDIA_ON)) break;   /* MEDIA may be pressed as soon as the menu is up */
         sleep(1);
         early_usb_seen();
         if (!ptt_ok) ptt_ok = ptt_stock_write();           /* /mnt/hbdebug not there yet */
@@ -1232,7 +1233,7 @@ static void* ao_thread(void*) {
         }
         if (sh_hmi) break;
         int crash = sh_auto_crash();
-        int off = sh_file_exists(CPL_AUTO_OFF);
+        int off = sh_file_exists(CPL_AUTO_OFF) && !sh_file_exists(CPL_MEDIA_ON);   /* media.on needs the MEDIA key before any Connect */
         early_usb_seen();
         /* Not only once io-usb is up: loading takes about 2 s while the CIC starts, and is done by then. Its loop waits
            for io-usb. */

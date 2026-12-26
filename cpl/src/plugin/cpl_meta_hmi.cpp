@@ -701,3 +701,4 @@ unsigned cpl_meta_utf16(const char* s, unsigned short* out, unsigned cap) {
 /* ---------------- start / stop ---------------- */
 void cpl_meta_hmi_start(const CplMetaHmiHost* host) { cpl_meta_hmi_impl::meta_start(host); }
 void cpl_meta_hmi_stop(void) { cpl_meta_hmi_impl::meta_stop(); }
+int cpl_meta_hmi_source(void) { return cpl_meta_hmi_impl::g_sb_on ? cpl_meta_hmi_impl::sb_source() : -1; }

@@ -36,6 +36,9 @@ struct CplMetaHmiHost {
 void cpl_meta_hmi_start(const CplMetaHmiHost* host);
 /* Plugin destroyed (HMI thread): what was written is put back, the poll thread ends. */
 void cpl_meta_hmi_stop(void);
+/* The CIC's current audio source (HmiMain's number), -1 if this build's is not known. First call: HMI thread. Only from a
+ * job or a hook of HmiMain's: a plugin's page handler runs with no current ProcUnit, and asking there ends HmiMain. */
+int cpl_meta_hmi_source(void);
 
 /* Pure helper, exposed for the host tests. */
 /* UTF-8 -> UTF-16 (code points above U+FFFF and malformed bytes become '?'); at most cap - 1 units, NUL-terminated.
