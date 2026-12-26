@@ -6,7 +6,9 @@
  *                         supports the plugins (codingtool reads REMOTE_HMI aktiv; read only; else
  *                         "Coding: REMOTE_HMI not aktiv" or "... not read", the whole menu still offered),
  *                         and the running HmiMain is a build CarPlay has a profile for (instmenu_build.h;
- *                         else the menu is only Extract FS0 and Close, under "CIC Unsupported"),
+ *                         else the menu is only Extract FS0 and Close, under "CIC Unsupported"); under
+ *                         that SVS and MIC_OVER_MOST as codingtool reads them, each marked right or not
+ *                         (instmenu_cic.h im_coding),
  *                         then Install both (when the stick carries both plugins; Update both
  *                         when both are installed), Install CarPlay, Install Android Auto (cpl,
  *                         aa: what the stick carries; Update ... for one that is installed),
@@ -137,6 +139,7 @@ extern int lmgrShowDisplayables(int *cids, int n, int display);
 #define C_BARBG 0x2a3038
 #define C_ERR 0xd23c3c
 #define C_OK 0x4fc26f
+#define C_WARN 0xe0a33a
 
 static FILE *g_log;
 static volatile sig_atomic_t g_stop;
@@ -531,6 +534,56 @@ static void ctext(int y, const char *s, int sc, gf_color_t c) {
     text((g_w - text_w(s, sc)) / 2, y, s, sc, c);
 }
 
+/* ---- the coding line (main menu) ---- */
+
+/* A mark before each coding, 7x7 (bit 6 = the left column), in IM_CODING_* order: not read, right, not right, to
+ * check. Each has its own shape as well as its colour. */
+static const unsigned char kMark[4][7] = {{28, 34, 2, 4, 8, 0, 8},      /* ? */
+                                          {0, 1, 2, 68, 40, 16, 0},      /* check mark */
+                                          {65, 34, 20, 8, 20, 34, 65},   /* cross */
+                                          {8, 20, 42, 42, 65, 73, 127}}; /* triangle with ! */
+static const gf_color_t kMarkColour[4] = {C_DIM, C_OK, C_ERR, C_WARN};
+#define MARK_W(sc) (7 * (sc))
+
+static void mark(int x, int y, int state, int sc) {
+    int r, col;
+    gf_context_set_fgcolor(g_ctx, kMarkColour[state]);
+    for (r = 0; r < 7; ++r)
+        for (col = 0; col < 7; ++col)
+            if (kMark[state][r] & (64 >> col)) gf_draw_rect(g_ctx, x + col * sc, y + r * sc, x + col * sc + sc - 1, y + r * sc + sc - 1);
+}
+
+/* s at x when draw is set; the width it takes with the space after it. */
+static int piece(int x, int y, const char *s, int sc, gf_color_t c, int draw) {
+    if (draw) text(x, y, s, sc, c);
+    return text_w(s, sc) + 7 * sc;
+}
+
+/* For each coding its mark, its name and its value (the value in the mark's colour), and after MIC_OVER_MOST not
+ * aktiv when that is right. Drawn at x when draw is set; its width. */
+static int coding_put(int x, int y, const im_coding *cd, int sc, int draw) {
+    int i, w = 0;
+    for (i = 0; i < IM_CODINGS; i++) {
+        if (i) w += 12 * sc;
+        if (draw) mark(x + w, y, cd->state[i], sc);
+        w += MARK_W(sc) + 6 * sc;
+        w += piece(x + w, y, kImCodings[i].name, sc, C_DIM, draw);
+        w += piece(x + w, y, cd->value[i], sc, kMarkColour[cd->state[i]], draw);
+        if (cd->state[i] == IM_CODING_CHECK) w += piece(x + w, y, T_CODING_MIC_CHECK, sc, C_DIM, draw);
+    }
+    return w - 7 * sc;
+}
+
+/* Centred at scale 2, or 1 when that does not fit. */
+static void coding_line(int y, const im_coding *cd) {
+    int sc = 2, w = coding_put(0, y, cd, sc, 0);
+    if (w > g_w - 20) {
+        sc = 1;
+        w = coding_put(0, y, cd, sc, 0);
+    }
+    coding_put((g_w - w) / 2, y, cd, sc, 1);
+}
+
 enum { SCR_MSG, SCR_MENU, SCR_PROG };
 enum { LOGS_NONE, LOGS_COPYING, LOGS_DONE, LOGS_ERR };
 typedef struct {
@@ -538,6 +591,8 @@ typedef struct {
     const char *items[IM_MAX_ITEMS];
     char title[48], sub[48], line1[64], line2[64], line3[64]; /* line3: under line2, on a message only */
     int logs, logs_n, spin; /* the launcher's log copy, bottom right; spin: the animation's step */
+    int has_coding;         /* the main menu: coding's line under sub */
+    im_coding coding;
 } screen;
 
 static void logs_indicator(const screen *s) {
@@ -571,6 +626,10 @@ static void paint(const screen *s) {
         int rh = 40, top = g_h / 8 + 50, bw = g_w / 2, bx, below = s->line1[0] || s->line2[0] ? 48 : 0;
         ctext(top, s->sub, 2, C_DIM);
         top += 28;
+        if (s->has_coding) {
+            coding_line(top - 4, &s->coding);
+            top += 24;
+        }
         for (i = 0; i < s->n; i++) /* wider rows for a long label, lower ones for many: the bottom line stays free */
             if (text_w(s->items[i], 3) + 24 > bw) bw = text_w(s->items[i], 3) + 24;
         if (bw > g_w - 40) bw = g_w - 40;
@@ -1272,10 +1331,15 @@ static int unsupported_menu_build(item *it) {
 }
 
 /* The main menu: the title, and below it the stick's version and whether the CIC supports the plugins
- * (IM_SUPPORT_*, read once when the menu starts). */
-static void main_menu_screen(screen *s, const item *it, int n, int support) {
+ * (IM_SUPPORT_*), then SVS and MIC_OVER_MOST (all read once when the menu starts). Those two not on a build that
+ * installs nothing (IM_SUPPORT_BUILD, IM_SUPPORT_UPDATE), nor when neither was read. */
+static void main_menu_screen(screen *s, const item *it, int n, int support, const im_coding *cd) {
     menu_screen(s, T_TITLE, it, n);
     snprintf(s->sub, sizeof s->sub, "%s - %s", T_VERSION, im_support_text(support));
+    if (support != IM_SUPPORT_BUILD && support != IM_SUPPORT_UPDATE && im_coding_any(cd)) {
+        s->has_coding = 1;
+        s->coding = *cd;
+    }
 }
 
 static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
@@ -1291,6 +1355,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     im_menu m, em;
     screen s;
     im_cic_env cenv;
+    im_coding coding;
     static sampler smp;
     im_io sio;
     unsigned long t0 = now_ms(), idle0, check0, logs0;
@@ -1304,6 +1369,11 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     message(T_TITLE, T_LOADING, "", 0);
     support = im_remote_hmi_support(&cenv);
     say("support: %s", im_support_text(support));
+    {
+        unsigned long c0 = now_ms();
+        im_coding_read(&cenv, &coding);
+        say("coding: read in %lu ms", now_ms() - c0);
+    }
     pid = hmi_pid(&base);
     if (pid <= 0) {
         say("HmiMain processes: %s", pid < 0 ? "more than one" : "none");
@@ -1386,7 +1456,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
     items = mainv;
     n = nmain;
     memset(&s, 0, sizeof s);
-    main_menu_screen(&s, items, n, support);
+    main_menu_screen(&s, items, n, support, &coding);
     im_menu_init(&m, n);
     show(&s);
     sampler_restart(&smp);
@@ -1497,7 +1567,7 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
                 if (!strcmp(code, "fs0")) extract_fs0(&k, &check0, 3, 0);
                 items = mainv;
                 n = nmain;
-                main_menu_screen(&s, items, n, support);
+                main_menu_screen(&s, items, n, support, &coding);
                 idle0 = now_ms();
             } else {
                 if (!strcmp(code, "clearpair")) { /* removed: CarPlay still holds them in memory, so restart now */
