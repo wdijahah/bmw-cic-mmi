@@ -4381,6 +4381,88 @@ static void roller_send(int push, int act) {
     btn_press_act(&g_rol_btn, act, tag);
     mfl_btn_up(&g_rol_btn, tag);
 }
+/* ---- steering-wheel MODE: mfl_mode (short press), mfl_mode_hold (held ROLLER_PUSH_MS or longer), both stock by default ----
+ * CPxyControlElementsMFL::CSpecialFunctionButton, and CSpecialFunctionButton2, which HmiMain's audio menu takes as MODE
+ * too: CMainMenuAudioController::onPushSpecialFunctionButton[2] sends the controller key MODE (0x34) when it is let go,
+ * and that switches between the radio and the last CD / Multimedia source. Only the first also goes to the cluster's
+ * CICControlElementsMFLController.
+ * Read in HmiMain B1107-501-1123S. Their handler is the voice key's code (ptt_scan finds its functions, no addresses per
+ * build), the value at this + 124: 1 pushed, 0 let go. While CarPlay can act on both actions (a media action needs its
+ * audio to be the source, as on the scroll wheel) a press is CarPlay's alone, decoded without HmiMain's listeners
+ * (key_quiet_*), so the source stays; when it is let go the short or the held action goes, never both. Such a press
+ * also does not end a BMW voice dialog (CSpeechActivationFilter) and is not counted by CMFLKeysController. Both buttons
+ * share one timer: a press reported on both is one action, and the other button's press within ROLLER_OWNER_MS is
+ * ignored. Otherwise HmiMain's handler runs and the phone gets nothing. A handler ptt_scan does not know gets no hook. */
+static const char* const kModeVtable[2] = {"_ZTVN22CPxyControlElementsMFL22CSpecialFunctionButtonE",
+                                           "_ZTVN22CPxyControlElementsMFL23CSpecialFunctionButton2E"};
+static unsigned long* g_mode_slot[2] = {0, 0};
+static unsigned long g_mode_orig[2] = {0, 0};      /* kept after restore: a call may still be on its way */
+static Roller g_mode_rol;                          /* .bss: its push half times the press, for both buttons */
+static KeyQuiet g_mode_q[2];
+static MflBtnState g_mode_btn;
+static int g_mode_logged = 0;
+static int mode_act(int held) { return (int)btn_cfg()->action[held ? CPL_BTN_MFL_MODE_HOLD : CPL_BTN_MFL_MODE]; }
+static int mode_hook(int k, void* self, void* msg) {
+    int op = *((const unsigned char*)msg + 8);             /* before the handler: 12 is a status message */
+    int src = roller_source_ok();
+    int ok = act_ready(mode_act(0), src) && act_ready(mode_act(1), src);
+    QuietInst* in = op == 12 ? key_quiet_inst(&g_mode_q[k], self) : 0;
+    int ours = key_quiet_take(&g_mode_q[k], in, ok);
+    int rc = ours ? key_quiet_decode(&g_mode_q[k], self, msg) : ((MsgHandler)g_mode_orig[k])(self, msg);
+    if (op != 12 || rc != 1) return rc;
+    int raw = *(const int*)((const char*)self + g_mode_q[k].data);
+    key_quiet_note(in, ours, raw == 1);
+    ok = ours && ok;                                       /* sent only what BMW did not get, and only while still open */
+    int act = roller_push(&g_mode_rol, self, raw, (unsigned long)mono_ms());
+    int send = act ? mode_act(act == ROLLER_LONG_PUSH) : CPL_ACT_STOCK;
+    if (g_logs && g_mode_logged < 400) {
+        char t[128]; unsigned n = put_str(t, 0, k ? "KEY mode2 push=" : "KEY mode push="); n = put_int(t, n, raw);
+        n = put_str(t, n, " proxy="); n = put_hex(t, n, (unsigned long)self);
+        n = put_str(t, n, act == ROLLER_SHORT_PUSH ? " short push" : act == ROLLER_LONG_PUSH ? " long push" : " -");
+        if (send != CPL_ACT_STOCK) { n = put_str(t, n, " "); n = put_str(t, n, cpl_action_name(send)); }
+        n = put_str(t, n, ours ? " (CarPlay's)" : " (BMW's)"); t[n] = 0; clog(t);
+        ++g_mode_logged;
+    }
+    if (ok && send != CPL_ACT_STOCK) {
+        btn_press_act(&g_mode_btn, send, "mode");
+        mfl_btn_up(&g_mode_btn, "mode");
+    }
+    return rc;
+}
+static int mode_hook_1(void* self, void* msg) { return mode_hook(0, self, msg); }
+static int mode_hook_2(void* self, void* msg) { return mode_hook(1, self, msg); }
+static void mode_install(void* self) {
+    if (mode_act(0) == CPL_ACT_STOCK && mode_act(1) == CPL_ACT_STOCK) {
+        clog("mode hook disabled by config (stock)");
+        return;
+    }
+    for (int k = 0; k < 2; ++k) {
+        if (g_mode_slot[k]) continue;
+        unsigned long* vt = self ? (unsigned long*)dlsym(self, kModeVtable[k]) : 0;
+        unsigned long* slot = vt ? vt + 8 : 0;             /* vtable symbol + 32 bytes */
+        unsigned long h = slot ? *slot : 0;
+        int ok = tui_code_ptr(h);                          /* HmiMain's code, not another plugin's hook */
+        if (ok) {
+            key_quiet_find(&g_mode_q[k], h, 3, k ? "mode2" : "mode");
+            ok = g_mode_q[k].valid != 0;                   /* without its functions BMW would switch the source too */
+        }
+        if (ok) {
+            g_mode_orig[k] = h; g_mode_slot[k] = slot;
+            *slot = (unsigned long)(k ? &mode_hook_2 : &mode_hook_1);   /* one aligned store */
+        }
+        clog_val(k ? "mode2 hook" : "mode hook", ok ? 1 : (int)h);
+    }
+    g_mode_logged = 0;
+}
+static void mode_restore() {
+    for (int k = 0; k < 2; ++k) {
+        if (!g_mode_slot[k]) continue;
+        if (*g_mode_slot[k] == (unsigned long)(k ? &mode_hook_2 : &mode_hook_1)) *g_mode_slot[k] = g_mode_orig[k];
+        g_mode_slot[k] = 0;
+        key_quiet_reset(&g_mode_q[k]);
+    }
+    g_mode_rol.down = 0;
+}
 /* A skip key's state: 1 = next pressed, 2 = previous pressed, 0 = released (every state arrives twice). */
 static void key_send(int which, int v) {
     MflBtnState* st = &g_key_btn[which];
@@ -5622,6 +5704,7 @@ static void keys_install() {
         if (ok && g_kh_next[k]) clog_val(k ? "keys panel: in front of another plugin's hook" : "keys mfl: in front of another plugin's hook", (int)g_kh_next[k]);
     }
     roller_install(self);
+    mode_install(self);
     dark_install(self);
     tuiv_install(self);
     gps_install(self);
@@ -5640,6 +5723,7 @@ static void keys_restore() {
     for (int k = 0; k < 2; ++k)
         if (g_key_btn[k].swallowed || g_key_btn[k].held_btn_p1) mfl_btn_release_held(&g_key_btn[k], "skip key", "session end");
     roller_restore();
+    mode_restore();
     dark_restore();
     ptt_restore();
     tel_restore();

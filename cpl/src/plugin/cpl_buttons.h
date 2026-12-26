@@ -21,6 +21,8 @@
  *   mfl_wheel_press=play_pause
  *   mfl_wheel_hold=off
  *   mfl_wheel_inverted=0   (1: the scroll wheel the other way round, see cpl_button_dir_action)
+ *   mfl_mode=stock
+ *   mfl_mode_hold=stock
  *   knob=knob
  *   knob_press=select
  *   back=back
@@ -63,7 +65,9 @@ enum CplButtonId {
     CPL_BTN_MFL_WHEEL_UP = 25,
     CPL_BTN_KNOB_RIGHT = 26,
     CPL_BTN_KNOB_LEFT = 27,
-    CPL_BTN_COUNT = 28
+    CPL_BTN_MFL_MODE = 28,        /* steering-wheel MODE (CSpecialFunctionButton), short press */
+    CPL_BTN_MFL_MODE_HOLD = 29,   /* the same, held down longer */
+    CPL_BTN_COUNT = 30
 };
 
 enum CplButtonAction {
@@ -136,7 +140,7 @@ static int cpl_btn_eq_ci(const char* a, unsigned alen, const char* b) {
 static void cpl_buttons_defaults(struct CplButtonConfig* cfg) {
     int i;
     if (!cfg) return;
-    for (i = CPL_BTN_MFL_SKIP_NEXT; i < CPL_BTN_COUNT; ++i) cfg->action[i] = CPL_ACT_PAIR;
+    for (i = CPL_BTN_MFL_SKIP_NEXT; i <= CPL_BTN_KNOB_LEFT; ++i) cfg->action[i] = CPL_ACT_PAIR;
     for (i = CPL_BTN_TILT_UP; i <= CPL_BTN_TILT_RIGHT; ++i) cfg->action[i] = CPL_ACT_PAN;
     cfg->action[CPL_BTN_MFL_WHEEL_HOLD] = CPL_ACT_STOCK;
     cfg->action[CPL_BTN_KNOB] = CPL_ACT_KNOB;
@@ -154,6 +158,8 @@ static void cpl_buttons_defaults(struct CplButtonConfig* cfg) {
     cfg->action[CPL_BTN_PANEL_SKIP] = CPL_ACT_SKIP;
     cfg->action[CPL_BTN_MFL_WHEEL] = CPL_ACT_SKIP;
     cfg->action[CPL_BTN_MFL_WHEEL_PRESS] = CPL_ACT_PLAY_PAUSE;
+    cfg->action[CPL_BTN_MFL_MODE] = CPL_ACT_STOCK;
+    cfg->action[CPL_BTN_MFL_MODE_HOLD] = CPL_ACT_STOCK;
     cfg->mfl_wheel_inverted = 0;
 }
 
@@ -165,7 +171,8 @@ static const char* cpl_button_name(int btn) {
         "knob", "knob_press", "back",
         "tilt_up", "tilt_down", "tilt_left", "tilt_right",
         "mfl_skip_next", "mfl_skip_prev", "panel_skip_next", "panel_skip_prev",
-        "mfl_wheel_down", "mfl_wheel_up", "knob_right", "knob_left"
+        "mfl_wheel_down", "mfl_wheel_up", "knob_right", "knob_left",
+        "mfl_mode", "mfl_mode_hold"
     };
     return (btn >= 0 && btn < CPL_BTN_COUNT) ? kNames[btn] : "?";
 }

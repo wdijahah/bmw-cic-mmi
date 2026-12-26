@@ -12,6 +12,9 @@
 #   mfl_tel         Steering-wheel telephone button
 #   mfl_wheel_press Steering-wheel scroll wheel, short push (F-series)
 #   mfl_wheel_hold  Steering-wheel scroll wheel, held 0.7 s or longer (F-series)
+#   mfl_mode        Steering-wheel MODE button, short press
+#   mfl_mode_hold   Steering-wheel MODE button, held 0.7 s or longer
+#                   (while CarPlay takes MODE it does not switch the source)
 #
 # TWO-WAY INPUTS (skip, knob, stock)
 #   mfl_skip        Steering-wheel track skip buttons
@@ -33,7 +36,8 @@
 #
 # Single actions:
 #   stock        Leave it to the BMW CIC. For back, knob, knob_press, tilt_* and
-#                mfl_wheel_hold, or one direction of an input CarPlay uses: does nothing
+#                mfl_wheel_hold, one direction of an input CarPlay uses, or one
+#                half of MODE when CarPlay uses the other: does nothing
 #   home         CarPlay Home
 #   select       CarPlay Select (the knob's push)
 #   back         CarPlay Back
@@ -61,6 +65,10 @@
 #   mfl_wheel=knob
 #   mfl_wheel_press=select
 #   mfl_wheel_hold=back
+#
+# Example: MODE as the track keys (next on a short press, previous when held)
+#   mfl_mode=next
+#   mfl_mode_hold=prev
 
 menu=home
 option=cic_home
@@ -83,3 +91,5 @@ mfl_wheel=skip
 mfl_wheel_press=play_pause
 mfl_wheel_hold=stock
 mfl_wheel_inverted=0
+mfl_mode=stock
+mfl_mode_hold=stock
