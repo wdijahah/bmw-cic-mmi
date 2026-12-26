@@ -31,6 +31,14 @@
 #                     (skip: up = next, down = previous; knob: the knob turns the other way).
 #                     mfl_wheel_up / mfl_wheel_down set on their own are not swapped.
 #
+# media_hold    MEDIA held about a second: stock (default) = nothing of CarPlay's;
+#               carplay = while a CarPlay session runs, opens CarPlay from any CIC screen, and on the
+#               CarPlay page leaves it to the CIC Main Menu. A short press stays MEDIA's own (on its release).
+#
+# option_hold   OPTION held 0.7 s or longer (while CarPlay is shown): any single action, or none (default) =
+#               no difference between held and not. When set, option=... acts on the release of a short press.
+#               As on the CIC's own pages: option=stock (its Options), option_hold=cic_home (leave CarPlay).
+#
 # Single actions:
 #   stock        Leave it to the BMW CIC. For back, knob, knob_press, tilt_* and
 #                mfl_wheel_hold, or one direction of an input CarPlay uses: does nothing
@@ -83,3 +91,5 @@ mfl_wheel=skip
 mfl_wheel_press=play_pause
 mfl_wheel_hold=stock
 mfl_wheel_inverted=0
+media_hold=stock
+option_hold=none

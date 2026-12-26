@@ -106,6 +106,10 @@ The skip keys and the scroll wheel are CarPlay's alone while it can act on their
 
 The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`, `mfl_wheel_hold=back`.
 
+**MEDIA held** (`media_hold=carplay`, default `stock`): while a CarPlay session runs, holding MEDIA about a second opens CarPlay from any CIC screen, and on the CarPlay page leaves it to the CIC Main Menu, like `cic_home`. A short press stays MEDIA's own, on its release instead of its press: the plugin holds MEDIA's press back until it knows how long the key is held. Not under camera/PDC.
+
+**OPTION held** (`option_hold`, default `none`): any single action for OPTION held 0.7 s or longer while CarPlay is on screen; a short press then does what `option` says, on its release. `option=stock` with `option_hold=cic_home` keeps OPTION as on the CIC's own pages (its Options) and leaves CarPlay when held; `option=cic_home` with `option_hold=stock` is the other way round.
+
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
 
 ## Dark mode
