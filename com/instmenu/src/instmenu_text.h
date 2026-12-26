@@ -29,6 +29,8 @@
   "Coding: REMOTE_HMI not read" /* no codingtool, or an answer it does not give */
 #define T_SUPPORT_BUILD "CIC Unsupported" /* CarPlay has no profile for the HmiMain build (whatever the coding) */
 #define T_SUPPORT_UPDATE "CIC Update Required" /* the HmiMain build cannot load plugins (no libAppFramework.A.so) */
+/* a supported build before B1107 (older USB host driver), coding REMOTE_HMI aktiv: in place of T_SUPPORT_YES */
+#define T_SUPPORT_RECOMMEND "Update Recommended"
 #define T_INSTALL_BOTH "Install both"
 #define T_UPDATE_BOTH "Update both" /* both plugins are on the CIC */
 #define T_INSTALL_CPL "Install CarPlay"

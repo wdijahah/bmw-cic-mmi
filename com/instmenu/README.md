@@ -16,6 +16,9 @@ README) and **Close**, under **CIC Unsupported**. A build whose HmiMain does not
 (B1008-515-0831B, B1108-520-0835C and B0903-500-0846A, all 2008) cannot load any plugin: the same two items, under
 **CIC Update Required**, and the CIC's software has to be updated first. The log (`INSTMENU.TXT`) names the running
 build as HmiMain carries it (`build: HmiMain CIC_L6_..._Release B....-...-.... Build N ...`), whether CarPlay supports it or not.
+A supported build before B1107 (B0909, B1003, B1009, B1103: the older USB host driver, see CarPlay's README) shows
+**Update Recommended** in place of **CIC Supported**: the whole menu is offered, and updating the CIC's software to a
+B1107 or later build is recommended. A coding text stays as it is.
 
 A plugin already on the CIC (its `.so` in the flash's `Plugins/` folder; files left on the hard disk alone do not count)
 has **Update CarPlay** or **Update Android Auto** instead (its installer replaces only the files that differ; **Update both** when both are there), and **Uninstall CarPlay** or **Uninstall Android Auto**.

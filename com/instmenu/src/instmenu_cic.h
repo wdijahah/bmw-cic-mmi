@@ -62,8 +62,16 @@ static void im_cic_log(const im_cic_env *env, const char *fmt, ...) {
 /* ---- REMOTE_HMI, as codingtool reads it ---- */
 
 /* Set by the menu from the HmiMain build, not codingtool: IM_SUPPORT_UPDATE, the build cannot load plugins at all;
- * IM_SUPPORT_BUILD, CarPlay has no profile for it. */
-enum { IM_SUPPORT_UNKNOWN = -1, IM_SUPPORT_NO = 0, IM_SUPPORT_YES = 1, IM_SUPPORT_UPDATE = 2, IM_SUPPORT_BUILD = 3 };
+ * IM_SUPPORT_BUILD, CarPlay has no profile for it; IM_SUPPORT_RECOMMEND, in place of IM_SUPPORT_YES, a build CarPlay
+ * supports that a software update would serve better (im_build_update_recommended). */
+enum {
+    IM_SUPPORT_UNKNOWN = -1,
+    IM_SUPPORT_NO = 0,
+    IM_SUPPORT_YES = 1,
+    IM_SUPPORT_UPDATE = 2,
+    IM_SUPPORT_BUILD = 3,
+    IM_SUPPORT_RECOMMEND = 4
+};
 
 /* IM_SUPPORT_YES when codingtool reads REMOTE_HMI aktiv, IM_SUPPORT_NO when it reads another value, IM_SUPPORT_UNKNOWN
  * when there is no codingtool or its answer is not the one line it prints ("codingtool set  gHMI fREMOTE_HMI vAKTIV
@@ -108,6 +116,7 @@ static const char *im_support_text(int support) {
            : support == IM_SUPPORT_NO     ? T_SUPPORT_NO
            : support == IM_SUPPORT_UPDATE ? T_SUPPORT_UPDATE
            : support == IM_SUPPORT_BUILD  ? T_SUPPORT_BUILD
+           : support == IM_SUPPORT_RECOMMEND ? T_SUPPORT_RECOMMEND
                                           : T_SUPPORT_UNKNOWN;
 }
 

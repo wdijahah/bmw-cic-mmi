@@ -68,6 +68,22 @@ static const IbaProfile *im_build_profile(const im_io *io) {
 /* 1 if the HmiMain at base can load plugins, 0 if not, an IM_ERR_* if that cannot be read. */
 static int im_build_loads_plugins(const im_io *io, im_u32 base) { return im_elf_needs(io, base, IM_PLUGIN_FRAMEWORK); }
 
+/* Builds before B1107 (B0909, B1003, B1009, B1103) have the older USB host driver, which cannot reset the USB
+ * controller itself: when the USB link to the iPhone hangs, CarPlay can stay down until the CIC restarts. From B1107
+ * on the driver resets the controller. CarPlay runs on those builds, but a software update is recommended. */
+#define IM_BUILD_RECOMMENDED 1107
+
+/* 1 if s, HmiMain's build name ("CIC_L6_1009 B1009-500-1019C Build 91 ...") or a profile's name ("B1009-500-1019C
+ * (...)"), is of a build before B1107; 0 if not, or if s has no build number ("B", four digits, "-"). Only for a build
+ * CarPlay has a profile for: B1108-520-0835C, an older build that cannot load plugins, does not follow the order. */
+static int im_build_update_recommended(const char *s) {
+    for (; s && *s; s++)
+        if (s[0] == 'B' && s[1] >= '0' && s[1] <= '9' && s[2] >= '0' && s[2] <= '9' && s[3] >= '0' && s[3] <= '9' &&
+            s[4] >= '0' && s[4] <= '9' && s[5] == '-')
+            return (s[1] - '0') * 1000 + (s[2] - '0') * 100 + (s[3] - '0') * 10 + (s[4] - '0') < IM_BUILD_RECOMMENDED;
+    return 0;
+}
+
 /* ---- the build's own name: "CIC_L6[_NNNN]_Release <build> Build <n> - Rev:..." in HmiMain's code or data ---- */
 
 #define IM_BUILD_NAME_MAX 120 /* a longer string is not the build's */
