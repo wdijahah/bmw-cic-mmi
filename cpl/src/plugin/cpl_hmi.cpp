@@ -425,6 +425,8 @@ static volatile int g_bye = 0;            /* Disconnect pressed since the last C
 static int g_cam = 0;                         /* camera guard: a camera / PDC view has the screen, nothing of ours is shown */
 static volatile int g_disp_hidden = 0;    /* HMI thread: picture hidden, route, 0x80 and cicaalive kept */
 static volatile int g_disp_closed = 0;    /* HMI thread -> poll thread: the player ended (any reason) */
+static volatile int g_start_ask = 0;      /* HMI thread -> poll thread: a display start (Connect, or one that waited for
+                                           * the close) while the DSP waits for its reboot */
 /* The user left CarPlay for another audio source: the stock RADIO key on the CarPlay page, or another source picked
  * while the picture was hidden. For CPL_SRC_AWAY_MS after it, page 410 shown again or a focus gain is HmiMain's own
  * doing, not the user coming back: HmiMain was seen showing page 410 again 0.5 s after the radio took 0x80, and taken
@@ -1102,7 +1104,7 @@ static int live_spawn() {
     if (g_dsp_pid <= 0) { g_dsp_pid = 0; return 0; }
     return 1;
 }
-static void live_exit_seen(int st);   /* cicaalive's wait status: a stuck DSP is rebooted before the next session */
+static void live_exit_seen(int st);   /* cicaalive's wait status: a stuck DSP is rebooted before the next display start */
 /* Show step: cicaalive spawned, and the show step goes on in the same tick (1) while it runs. Under the CIC's start-up
  * load one executor job can wait seconds, so the spawn does not cost a job of its own; cicaalive attaches to the ring
  * and asks for its key frame by itself, whether L1 is configured before or after that. */
@@ -1137,7 +1139,7 @@ static int g_menu_hidden = 0, g_menu_idx = -1, g_menu_reasserts = 0;
 static int g_rgb_active = 0;     /* cicplay_rgb_start succeeded; not stopped */
 static int g_rgb_shown = 0;      /* {CPL_L1_CID_NONE} is the show list (menu hidden, re-asserted), L1 taken or asked */
 static int g_rgb_seen = 0;       /* this display had a DSP picture (SHOWING) */
-static int g_rgb_pending = 0;    /* a stop waits for the DSP before the unregister: keep ticking */
+static volatile int g_rgb_pending = 0;   /* a stop waits for the DSP before the unregister: keep ticking */
 static long g_rgb_pending_ms = 0, g_rgb_begin_ms = 0;
 static int g_rgb_last = -9;      /* last cicplay_rgb_poll() result (logged on change) */
 static int g_l1_last = -9;       /* last cicplay_l1_state() (logged on change) */
@@ -2327,6 +2329,11 @@ static void media_unanswered(long now) {
 }
 /* Something of the last display is still held. Why Connect is refused then: the log line and the status text. */
 static int close_left() { return g_dsp_pid || g_iba_layer || g_iba.owns_resources() || g_iba.pending() || g_auto_player.active(); }
+/* The reboot of a DSP left stuck waits for that too, and for the L1 unregister that waits for the DSP to go idle: at
+   most 12 s after the stop, as the HMI thread's ticks that end that wait after 10 s may have ended before. */
+static int reboot_waits() {
+    return close_left() || (g_rgb_pending && (unsigned long)(mono_ms() - g_rgb_pending_ms) <= 12000UL);
+}
 static const char* close_left_text() {
     if (g_dsp_pid && g_iba.stopping && !g_iba_layer) return CPL_MSG_CLOSING_LIVE;
     if (g_iba.sent[CPL_OP_RELEASE]) return CPL_MSG_CLOSING_AUDIO;
@@ -2813,12 +2820,18 @@ static void ao_done(int shown, int cut) {
 /* Patched DSP image linked once per boot (RAM link; a CIC reboot restores stock).
  * CarPlay's own dspload and image in /mnt/hbdebug/cpl: "linked" only checks, "on" links and reboots
  * the DSP, so "on" is never run while a cicaalive that is not ours drives the DSP. */
-static int g_dsp_stale = 0;        /* the link is there but the DSP needs a reboot: the reboot failed (it runs BMW's image,
-                                    * whatever "linked" says), or cicaalive left it stuck (live_exit_seen) */
+static volatile int g_dsp_stale = 0;   /* the link is there but the DSP needs a reboot: the reboot failed (it runs BMW's
+                                        * image, whatever "linked" says), or cicaalive left it stuck (live_exit_seen) */
 static void live_exit_seen(int st) {
     if (st != (CPL_LIVE_EXIT_DSP_STUCK << 8)) return;   /* exited with it (a wait status, as dspload's below) */
     g_dsp_stale = 1;
-    clog("cpl.dsp.stuck: cicaalive left the DSP stuck (cicaalive.log has why): the next session reboots it");
+    clog("cpl.dsp.stuck: cicaalive left the DSP stuck (cicaalive.log has why): the next display start reboots it");
+    /* A display start waiting for this close would begin on the stuck DSP once it is over: the poll thread asks for it
+       again instead, after the reboot (g_start_ask, as from do_connect). */
+    if (g_v.begin_wait) {
+        g_v.begin_wait = 0; g_start_ask = 1;
+        clog("display start that waited for the close -> the poll thread reboots the DSP first");
+    }
 }
 static int g_dspload_pid = 0;      /* a dspload that had not ended in 20 s: waited for, never a second one beside it */
 /* dspload on / off, up to 20 s: its wait status, -1 not started or not ended. */
@@ -3085,7 +3098,7 @@ static void poll_wait(int starting) {
 static void* cp_poll_thread(void*) {
     void* app = g_app;
     char st[96];
-    int live_req = 0, dsp_ok = 0, hidden_req = 0, aux_wait_said = 0, prep_posted = 0;
+    int live_req = 0, dsp_ok = 0, hidden_req = 0, aux_wait_said = 0, prep_posted = 0, reboot_wait_said = 0;
     long pic_ms = 0;
     clog("=== CarPlay session ===");
     g_aux = 0;
@@ -3094,7 +3107,7 @@ static void* cp_poll_thread(void*) {
     int ahead = prep_take();
     dsp_ok = (ahead & PREP_DSP) || dsp_patch_ensure();
     if (!dsp_ok) ui(app, MODEL_STATUS, CPL_MSG_DSP_LINK_FAILED);
-    g_disp_closed = 0;
+    g_disp_closed = 0; g_start_ask = 0;
     g_dra_probed = (ahead & PREP_DRA) != 0; g_dra_fail = 0; g_dra_note = "";
     aux_ensure();
     while (app && g_app) {
@@ -3115,11 +3128,22 @@ static void* cp_poll_thread(void*) {
             g_disp_closed = 0;
             if (live_req && (!want || hidden_req)) { live_req = 0; hidden_req = 0; clog("display closed while away -> idle"); }
         }
+        /* A display start with the DSP left stuck (do_connect, live_exit_seen) is asked for again, after the reboot
+           below. Not while the last display still closes, nor once a picture is up or the user has left. Once nothing
+           is left, what live_req and hidden_req say is over too. */
+        if (g_start_ask && (g_live_disp || !want)) g_start_ask = 0;
+        else if (g_start_ask && !reboot_waits()) {
+            g_start_ask = 0;
+            if (live_req) { live_req = 0; hidden_req = 0; clog("display start with the DSP left stuck -> reboot it, then start the display"); }
+        }
         /* The display start requests 0x80, whose input auxsrc sets: the one step that waits for its result. */
         if (want && !live_req && g_cp_video() && !g_aux) {
             if (!aux_wait_said) { aux_wait_said = 1; clog("CarPlay video ready: the display start waits for auxsrc"); }
+        } else if (want && !live_req && g_cp_video() && g_dsp_stale && reboot_waits()) {
+            if (!reboot_wait_said) { reboot_wait_said = 1; clog("display start with the DSP left stuck: its reboot waits for the last display's close"); }
         } else if (want && !live_req && g_cp_video()) {
-            if (!dsp_ok) dsp_ok = dsp_patch_ensure();
+            reboot_wait_said = 0;
+            if (!dsp_ok || g_dsp_stale) dsp_ok = dsp_patch_ensure();   /* stale: left stuck earlier in this session */
             live_req = 1; hidden_req = 0; clog("CarPlay video -> start display");
             auto_request(1);
         } else if (want && live_req && hidden_req) {
@@ -3199,8 +3223,12 @@ static int do_connect(void* app, int automatic) {
         /* A display whose close had ended without success: only the close can be tried again. */
         if (g_auto_player.phase == AUTO_BLOCKED && close_retry(app)) return 0;
         /* As AAPlugin: also ask for the display here, in case the poll thread's request
-           was dropped while the previous close was still running. */
-        if (!g_live_disp && g_aux && g_cp_video && g_cp_video()) auto_request(1);   /* not before auxsrc's result */
+           was dropped while the previous close was still running. With a DSP left stuck the poll thread asks
+           for it, after the reboot. */
+        if (!g_live_disp && g_aux && g_cp_video && g_cp_video()) {   /* not before auxsrc's result */
+            if (g_dsp_stale) g_start_ask = 1;
+            else auto_request(1);
+        }
         /* Left less than a second ago: the poll thread has not seen it, so nothing hides the picture or shows it again. */
         else if (g_live_disp && !g_cam) { clog("back before the picture was hidden -> open the page"); cam_event(app, EVENT_OPEN_CP); }
         return 0;

@@ -243,8 +243,8 @@
 #define CPL_DSP_IMG CPL_DIR "/dvd_dm642_cpl.bin"
 #define CPL_LIVE_STOP "/dev/shmem/cpl.live.stop"
 /* cicaalive's exit status when the DSP is stuck (a stream buffer never given back, or stream 0x20 still held by an
- * earlier session): only a DSP reboot frees it, so the next session reboots the DSP (dsp_patch_ensure). The same
- * value as cicaalive's aap_paths.h AAP_EXIT_DSP_STUCK: change them together. */
+ * earlier session): only a DSP reboot frees it, so the plugin reboots it before the next display start
+ * (dsp_patch_ensure). The same value as cicaalive's aap_paths.h AAP_EXIT_DSP_STUCK: change them together. */
 #define CPL_LIVE_EXIT_DSP_STUCK 3
 #define CPL_LIVE_RING "/cpl_live"
 #define CPL_AA_LIVE_RING "/cicaa_live"
