@@ -124,7 +124,9 @@
 #define CPL_AUTO_OK_MS 10000
 /* The automatic Connect's job has not run on the HMI thread: given up after
  * CPL_AUTO_JOB_MS, but after CPL_AUTO_JOB_MAX_MS while the session started ahead of
- * it is alive (seen: 30.3 s in the queue, with the phone connected after 12). */
+ * it is alive (seen: 30.3 s in the queue, with the phone connected after 12).
+ * CPL_AUTO_JOB_MAX_MS is also how long a display start that has not begun waits
+ * while its session is alive (seen: 71 s). */
 #define CPL_AUTO_JOB_MS 20000
 #define CPL_AUTO_JOB_MAX_MS 120000
 #define CPL_AUTO_COOLDOWN_MS                                                   \
