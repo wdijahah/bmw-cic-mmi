@@ -13,6 +13,7 @@ decoder into a position-fixed blob that dspload (cpl/src/dsp/dspload) puts into 
 | `shim/c64x/` | 4:2:0 -> 4:2:2 packing (`yuvpack`), the Wide-mode horizontal scaler (`hscale`), the few libc functions the blob needs, the C64x intrinsics modelled in C for the PC (`c6x_host.h`) |
 | `shim/blob/` | the blob's header and init, its link (`blob_c64avc.cmd`) and hex6x command files |
 | `scripts/` | the blob's build (`dsp_build.sh`, below), its big-endian copy (`wordswap.py`) and the facts dspload's image patch needs (`blob_patch.py`) |
+| `gcc/` | an optional build of the blob with GCC instead of TI's tools ([README](gcc/README.md)); nothing else uses it |
 
 ## Building the blob
 

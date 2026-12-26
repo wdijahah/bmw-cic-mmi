@@ -1,0 +1,61 @@
+/* GNU ld counterpart of shim/blob/blob_c64avc.cmd: the same header, load and run addresses. @ORG@ and @LEN@ come from
+ * build.sh, @HOT@, @HOT2@ and @TEXT@ from layout.txt: the functions' order, for few L1P conflicts (sim/layout.cpp). */
+OUTPUT_FORMAT("elf32-tic6x-le")
+ENTRY(blob_header)
+MEMORY
+{
+    BLOB    : ORIGIN = @ORG@,      LENGTH = @LEN@ - 0xb800 - 0x1f00 - 0xf00
+    R2LOAD2 : ORIGIN = 0x81af1a00, LENGTH = 0x1f00
+    R2LOADC : ORIGIN = 0x81af3900, LENGTH = 0xf00
+    R2LOAD  : ORIGIN = 0x81af4800, LENGTH = 0xb800
+    IPCHOOK : ORIGIN = 0x81b00000, LENGTH = 0x400
+    L2HOT2  : ORIGIN = 0x00013c00, LENGTH = 0x1f00
+    L2CONST : ORIGIN = 0x00015b00, LENGTH = 0xf00
+    L2RGN   : ORIGIN = 0x0001ce00, LENGTH = 0xb800
+}
+SECTIONS
+{
+    .c64avc_hot2 : { @HOT2@ *c64avc_deblk.o(.c64avc_hot .c64avc_hot.*) *c64avc_deblk_c64x.o(.c64avc_hot._dbk_chroma* .c64avc_hot._dbk_luma_*_lt4
+                     .c64avc_hot._dbk_bs_* .c64avc_hot._dbk_inter_* .c64avc_hot._dbk_skip_*) . = ALIGN(4); } > L2HOT2 AT> R2LOAD2
+    .c64avc_l2const :
+    {
+        *c64avc_cabac*.o(.rodata .rodata.* .const .const.*)
+        *c64avc_tables.o(.const.c64avc_dequant_8x8 .const.c64avc_dequant_4x4 .const.c64avc_dbk_* .const.c64avc_chroma_qp
+                         .const.c64avc_zigzag_4x4 .const.c64avc_zigzag_8x8 .const.c64avc_flat_scale_4x4
+                         .const.c64avc_flat_scale_8x8)
+        *c64avc_itrans.o(.const.qp_per_rem)
+        . = ALIGN(4);
+    } > L2CONST AT> R2LOADC
+    .c64avc_hot : { @HOT@ *(EXCLUDE_FILE(*c64avc_deblk_c64x.o) .c64avc_hot EXCLUDE_FILE(*c64avc_deblk_c64x.o) .c64avc_hot.*) . = ALIGN(4); } > L2RGN AT> R2LOAD
+    .ipchook : { *(.ipchook) . = ALIGN(4); blob_end = .; } > IPCHOOK AT> IPCHOOK
+
+    .text @ORG@ :
+    {
+        KEEP(*(.blobhdr))
+        . = ALIGN(32);
+        @TEXT@
+        /* the row conversion of the car's format together: 16 KB of code without L1P conflicts */
+        *yuvpack.o(.text.yuvpack_rows_sum .text.rows_do .text.rows_do.* .text.fl_0)
+        *(.text.k_fl_0 .text.k_sum)
+        *c64avc_deblk_c64x.o(.c64avc_hot._dbk_luma_*_bs4)     /* no room for them in L2, as in the TI build */
+        *(.text .text.*)
+        . = ALIGN(8);
+    } > BLOB AT> BLOB
+    .const :
+    {
+        *(.rodata .rodata.* .const .const.*)
+        . = ALIGN(8);
+        /* one record in the form blob_init.c walks: length, address, data, then a zero length */
+        __cinit__ = .;
+        LONG(SIZEOF(.data));
+        LONG(ADDR(.data));
+        blob_data_load = .;
+    } > BLOB AT> BLOB
+    /* run address after the load copy and its zero terminator: blob_init clears .data and .bss before it copies */
+    .data ALIGN(ADDR(.const) + SIZEOF(.const) + SIZEOF(.data) + 16, 128) : AT(ADDR(.const) + SIZEOF(.const)) { blob_bss_start = .; *(.data .data.* .fardata .fardata.* .neardata*) . = ALIGN(8); }
+    .bss ALIGN(ADDR(.data) + SIZEOF(.data), 128) (NOLOAD) : { *(.bss .bss.* .far .far.* COMMON) blob_bss_end = .; } > BLOB
+    c64hot_load = LOADADDR(.c64avc_hot);     c64hot_run = ADDR(.c64avc_hot);     c64hot_size = SIZEOF(.c64avc_hot);
+    c64hot2_load = LOADADDR(.c64avc_hot2);   c64hot2_run = ADDR(.c64avc_hot2);   c64hot2_size = SIZEOF(.c64avc_hot2);
+    c64l2c_load = LOADADDR(.c64avc_l2const); c64l2c_run = ADDR(.c64avc_l2const); c64l2c_size = SIZEOF(.c64avc_l2const);
+    /DISCARD/ : { *(.comment .note* .eh_frame* .c6xabi.exidx* .c6xabi.extab* .c6xabi.attributes) }
+}
