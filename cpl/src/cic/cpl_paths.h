@@ -38,6 +38,10 @@
 #define CPL_AUXSRC CPL_DIR "/auxsrc"
 #define CPL_AUXSRC_STATE "/dev/shmem/cpl.auxsrc"
 #define CPL_NOSVS_ON CPL_DIR "/nosvs.on"
+/* Spawns of auxsrc nosvs, one a second, before the plugin gives up: one failed
+ * while the CIC started (pid -1 at 9.8 s) and auxsrc dec2 ran 13 s later. 12
+ * fit into the shorter of the auto-open thread's waits. */
+#define CPL_NOSVS_SPAWN_TRIES 12
 /* Experimental opt-in switch (off by default): patch apnnav in RAM for the
  * current boot so CarPlay navigation prompts on 0x58 are accepted on Asian
  * CICs. */
