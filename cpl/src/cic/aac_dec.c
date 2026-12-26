@@ -14,6 +14,8 @@ struct aac_dec {
     enum aac_dec_type type;
     int rate, channels;
     int used;                 /* ELD: a unit was decoded since the open or the last reset */
+    int layout_ok;            /* LC: a unit decoded with the right channels since FAAD2 was set up */
+    int layout_errs;          /* LC: units in a row FAAD2 refused for their layout */
     uint8_t unit[MAX_AU + 2] __attribute__((aligned(4))); /* FAAD2 (aac_spectrum.h) wants it at an even address, a zero behind it */
     const char *error;
 };
@@ -107,7 +109,17 @@ static int lc_start_over(struct aac_dec *d)
         return 0;   /* kept as it is */
     NeAACDecClose(d->faad);
     d->faad = h;
+    d->layout_ok = 0;
+    d->layout_errs = 0;
     return 1;
+}
+
+/* Only when the ids FAAD2 keeps may be wrong: nothing decoded right since it was set up, or the unit before
+ * was refused for its layout too. One odd unit in a stream that decodes is concealed as before, with its
+ * overlap, and FAAD2's ids stay. */
+static int lc_layout_wrong(struct aac_dec *d)
+{
+    return ++d->layout_errs >= 2 || !d->layout_ok;
 }
 
 int aac_dec_frames(const struct aac_dec *d)
@@ -133,7 +145,9 @@ static int decode(struct aac_dec *d, const uint8_t *au, size_t len, const int16_
     out = NeAACDecDecode(d->faad, &info, d->unit, (unsigned long)len);
     if (info.error) {
         d->error = NeAACDecGetErrorMessage(info.error);
-        if (info.error == FAAD_ERR_LAYOUT && d->type == AAC_DEC_LC && lc_start_over(d))
+        if (info.error != FAAD_ERR_LAYOUT)
+            d->layout_errs = 0;
+        else if (d->type == AAC_DEC_LC && lc_layout_wrong(d) && lc_start_over(d))
             return -2;
         return -1;
     }
@@ -141,6 +155,8 @@ static int decode(struct aac_dec *d, const uint8_t *au, size_t len, const int16_
         d->error = out ? "channels or rate not as set up" : "no audio in it";
         return -1;
     }
+    d->layout_ok = 1;
+    d->layout_errs = 0;
     if (!info.samples)
         return 0;
     *pcm = out;
