@@ -25,7 +25,8 @@
 # apnnav.on: experimental opt-in switch to patch apnnav in RAM for 0x58 navigation prompts (README); also switched in
 # the install menu's Config, whose choice a stick without it keeps.
 CPL_SET_ONLY="logs.on name.txt drive.txt buttons.txt offdelay.txt popups.on apnnav.on"
-CPL_SWITCHES="nosvs.on"
+# split.on: the CIC's split screen may stay open beside CarPlay (README, "The split screen beside CarPlay").
+CPL_SWITCHES="nosvs.on split.on"
 [ -f "$USB/CPLSET/switches.list" ] && CPL_SWITCHES="$CPL_SWITCHES $(cat "$USB/CPLSET/switches.list")"
 
 cpl_switches() {
@@ -180,7 +181,9 @@ cpl_install() {
     cpl_dsp || return 1
     prog "50 COPYING FILES"
     inst "$CPAY/libcicplay.so" "$CDIR/libcicplay.so" 644 || return 1
-    inst "$CPAY/CPPlugin.xml" "$CDIR/CPPlugin.xml" 644 || return 1
+    XML=CPPlugin.xml
+    [ -f "$USB/CPLSET/split.on" ] && XML=CPPlugin-split.xml
+    inst "$CPAY/$XML" "$CDIR/CPPlugin.xml" 644 || return 1
     inst "$CPAY/auxsrc" "$CDIR/auxsrc" 755 || return 1
     # The MFi identity, from the stick's MFI/: certificate.p7b and identity.pk8 (the key, PKCS#8 DER).
     MFI="$USB/MFI"
