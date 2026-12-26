@@ -1838,6 +1838,7 @@ static void route_set(int on) {
 static unsigned long g_auto_mtx[16];
 static int g_auto_ready = 0, g_auto_shutdown = 1, g_auto_worker = 0, g_auto_joinable = 0, g_auto_tid = 0;
 static int g_auto_command = 0, g_auto_need_tick = 0, g_auto_abort = 0;
+static int g_auto_again = 0;   /* with g_auto_command 4 only: the user came back before that stop ran */
 /* The player's phase as of the last tick (under g_auto_mtx): the worker does not give up while it was playing. */
 static int g_auto_phase_seen = 0;
 /* Work for the HMI thread besides the player (posted by hmi_post()). */
@@ -2514,6 +2515,7 @@ static void pos_ask_tick();
 static void auto_tick(void* app) {
     pthread_mutex_lock(g_auto_mtx);
     int command = g_auto_command; g_auto_command = 0; int abort = g_auto_abort;
+    int again = command == 4 && g_auto_again; g_auto_again = 0;
     int jobs = g_hmi_jobs; g_hmi_jobs = 0;
     void (*run_fn)(void*) = 0; void* run_arg = 0;
     if (jobs & JOB_RUN) { run_fn = g_run_fn; run_arg = g_run_arg; g_run_fn = 0; g_run_arg = 0; }
@@ -2569,7 +2571,10 @@ static void auto_tick(void* app) {
             if (!g_v.begin_wait) clog(voice_blocks_begin() ? "display start waits for the CIC's answer to a voice request" : "display start waits for the close");
             g_v.begin_wait = 1;
         } else if (command == 1) { g_v.begin_wait = ent_clear(app, now); if (!g_v.begin_wait) display_begin(b, now); }
-        else if (command == 4) { g_v.begin_wait = 0; g_auto_player.stop(b, now); }
+        else if (command == 4) {
+            if (again) clog("display start asked for before this stop ran: it waits for the close");
+            g_v.begin_wait = again; g_auto_player.stop(b, now);
+        }
         else if (g_v.begin_wait && !voice_blocks_begin() && phase != AUTO_STOPPING) {
             g_v.begin_wait = g_cp_polling && g_live_user && ent_clear(app, now);
             if (!g_v.begin_wait && g_cp_polling && g_live_user) display_begin(b, now);
@@ -2686,15 +2691,16 @@ static int auto_request(int command) {
     int previous = 0;
     pthread_mutex_lock(g_auto_mtx);
     if (g_auto_worker) {
-        if (command == 4) { g_auto_command = 4; g_auto_abort = 0; }
+        if (command == 4) { g_auto_command = 4; g_auto_abort = 0; g_auto_again = 0; }
         /* The worker also runs for voice with the picture hidden: a display start must
-           not be lost then (a pending stop is not overridden; the latest of 1/5/6 wins). */
+           not be lost then (the latest of 1/5/6 wins; a pending stop is not overridden: the start is done after it). */
         else if ((command == 1 || command == 5 || command == 6) && g_auto_command != 4) g_auto_command = command;
+        else if (command == 1 || command == 5 || command == 6) g_auto_again = command != 5;
         pthread_mutex_unlock(g_auto_mtx);
         return 1;
     }
     if (g_auto_joinable) { previous = g_auto_tid; g_auto_joinable = 0; }
-    g_auto_worker = 1; g_auto_command = command; g_auto_need_tick = 1; g_auto_abort = 0;
+    g_auto_worker = 1; g_auto_command = command; g_auto_need_tick = 1; g_auto_abort = 0; g_auto_again = 0;
     pthread_mutex_unlock(g_auto_mtx);
     if (previous) pthread_join(previous, 0);
     pthread_mutex_lock(g_auto_mtx);
