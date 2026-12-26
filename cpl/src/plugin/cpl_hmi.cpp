@@ -1870,6 +1870,10 @@ static void auto_publish(const char* s) {
     pthread_mutex_unlock(g_auto_mtx);
     if (changed) clog(s);
 }
+/* The session ended while its display start still waited: nothing else takes this text off the status line then. */
+static void auto_wait_text_clear() {
+    pthread_mutex_lock(g_auto_mtx); if (str_eq(g_auto_text, CPL_MSG_PLAYER_WAIT)) g_auto_text[0] = 0; pthread_mutex_unlock(g_auto_mtx);
+}
 static void auto_fail_control(const char* s) {
     pthread_mutex_lock(g_auto_mtx); g_auto_abort = 1; g_auto_need_tick = 0; g_auto_command = 0; g_hmi_jobs = 0; g_auto_phase_seen = AUTO_IDLE; pthread_mutex_unlock(g_auto_mtx);
     auto_publish(s);
@@ -2627,10 +2631,14 @@ static void auto_tick(void* app) {
  * the auto-open thread has the limit).
  * Nor while the job waited on is only the display preparation (JOB_PREP, player idle, no command): nobody waits on it,
  * and it lands in the CIC's start-up load, where jobs have waited over 20 s. A command that comes meanwhile (the display
- * start) gets its own 15 s from its arrival. */
+ * start) gets its own 15 s from its arrival.
+ * Nor, up to CPL_AUTO_JOB_MAX_MS, while a display start has not begun and its session is alive: the start itself has
+ * requested nothing of the CIC yet, and after a give-up the poll thread does not ask for the display again while the user
+ * stays in CarPlay (seen: 60 and 71 s in the queue, #315 and #300). A stop that replaces it gets its own 15 s. */
 static int ao_waits();
+static int session_alive();
 static void* auto_worker(void*) {
-    struct timespec pause = {0, 250000000}; long waiting = 0; int queue_failed = 0, told_late = 0, prep_wait = 0;
+    struct timespec pause = {0, 250000000}; long waiting = 0; int queue_failed = 0, told_late = 0, prep_wait = 0, start_wait = 0;
     for (;;) {
         pthread_mutex_lock(g_auto_mtx); int shutdown = g_auto_shutdown, need = g_auto_need_tick || g_auto_command || g_hmi_jobs; pthread_mutex_unlock(g_auto_mtx);
         int finish = shutdown;
@@ -2639,13 +2647,20 @@ static void* auto_worker(void*) {
             pthread_mutex_lock(g_auto_mtx);
             int idle = !g_auto_command && g_auto_phase_seen == AUTO_IDLE && !g_auto_abort;
             int prep_only = idle && g_hmi_jobs == JOB_PREP, connect = idle && (g_hmi_jobs & JOB_CONNECT_AUTO) != 0;
+            int start = g_auto_command == 1 && g_auto_phase_seen == AUTO_IDLE && !g_auto_abort;
             pthread_mutex_unlock(g_auto_mtx);
             if (connect && ao_waits()) prep_only = 1; else connect = 0;
-            if (!waiting || (prep_wait && !prep_only)) { waiting = mono_ms(); told_late = 0; }
-            prep_wait = prep_only;
+            if (start && !session_alive()) start = 0;
+            if (!waiting || (prep_wait && !prep_only) || (start_wait && !start)) { waiting = mono_ms(); told_late = 0; }
+            prep_wait = prep_only; start_wait = start;
             if ((unsigned long)(mono_ms() - waiting) > 15000UL && prep_only) {
                 if (!told_late) { told_late = 1; clog(connect ? "HMI executor: the automatic Connect has waited 15 s; its session is alive, so no give-up: it waits on"
                                                               : "HMI executor: the display prep's job has waited 15 s; nothing waits on it, so no give-up: it waits on"); }
+            } else if (start && (unsigned long)(mono_ms() - waiting) <= (unsigned long)CPL_AUTO_JOB_MAX_MS) {
+                if (!told_late && (unsigned long)(mono_ms() - waiting) > 15000UL) {
+                    told_late = 1; clog("HMI executor: the display start has waited 15 s; its session is alive, so no give-up: it waits on");
+                    auto_publish(CPL_MSG_PLAYER_WAIT);
+                }
             } else if ((unsigned long)(mono_ms() - waiting) > 15000UL) {
                 pthread_mutex_lock(g_auto_mtx);
                 int playing = g_auto_phase_seen == AUTO_PLAYING && !g_auto_abort;
@@ -2655,7 +2670,7 @@ static void* auto_worker(void*) {
                 else if (!told_late) { told_late = 1; clog("HMI executor: our job has waited 15 s; CarPlay is playing, so no give-up: it waits on"); }
             }
         } else if (!finish) {
-            waiting = 0; told_late = 0; prep_wait = 0;
+            waiting = 0; told_late = 0; prep_wait = 0; start_wait = 0;
             if (!iba_queue()) { if (++queue_failed >= 4) { auto_publish(CPL_MSG_CIC_NO_COMMUNICATION); finish = 1; } }
             else queue_failed = 0;
         }
@@ -2706,7 +2721,7 @@ static int auto_request(int command) {
 }
 /* Runs a job on the HMI ProcUnit thread (through the executor). 0 if it cannot.
  * A job can still be lost after a 1 if the executor stops answering (the worker
- * then gives up after 15 s and clears it): the caller has its own timeout. */
+ * then gives up after 15 s, or CPL_AUTO_JOB_MAX_MS behind a display start, and clears it): the caller has its own timeout. */
 static int hmi_post(int job) {
     if (!g_auto_ready || !g_iba_marshal_ok || auto_is_shutdown()) return 0;
     pthread_mutex_lock(g_auto_mtx); g_hmi_jobs |= job; pthread_mutex_unlock(g_auto_mtx);
@@ -2781,6 +2796,8 @@ static int ao_ahead_claim() {
     pthread_mutex_lock(g_auto_mtx); int v = g_ao_ahead; g_ao_ahead = 0; pthread_mutex_unlock(g_auto_mtx);
     return v;
 }
+/* A session's poll thread runs, Disconnect was not pressed and the phone's session has not ended. */
+static int session_alive() { return g_cp_polling && !g_bye && g_cp_busy && g_cp_busy(); }
 /* The automatic Connect waits for the HMI thread and the session started ahead of it runs: worth waiting for. libcicplay's
  * g_cp_busy only reads a flag. */
 static int ao_waits() { return g_ao_running && !g_cp_polling && g_ao_ahead && !g_bye && g_cp_busy && g_cp_busy(); }
@@ -3148,6 +3165,7 @@ static void* cp_poll_thread(void*) {
     dsp_release();
     ao_done(g_session_shown, g_bye);
     char rs[160]; snap(g_cp_result(), rs, sizeof rs);
+    auto_wait_text_clear();
     status_show(app, rs[0] ? rs : snap(g_cp_status(), st, sizeof st));
     g_ao_last_end = mono_ms();
     g_ao_need_unplug = 1;
