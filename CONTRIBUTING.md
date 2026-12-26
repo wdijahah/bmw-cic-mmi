@@ -17,7 +17,7 @@ This page says how to send a change as a pull request. Problems and new HmiMain 
 - **Keep the flash small.** `CPPlugin.so` lives in the CIC's NOR flash, which has little room. Put code and texts in
   `libcicplay.so` on the HDD where you can.
 - **Use the CIC's own UI components**, listed in
-  [cic-plugin-framework](https://github.com/josemalm32/cic-plugin-framework/blob/main/docs/cic-components.md).
+  [cic-plugin-framework](https://github.com/josemalm32/cic-plugin-framework/blob/main/docs/research/cic-components.md).
 
 ### Title and description
 
