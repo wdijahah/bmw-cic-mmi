@@ -1,5 +1,5 @@
-/* cpl_meta_hmi.cpp: CarPlay's now-playing track on the entertainment details page, and "CarPlay" in the multimedia
- * status bar (cpl_meta_hmi.h). Part of libcicplay: cpl_hmi.cpp includes it.
+/* cpl_meta_hmi.cpp: CarPlay's now-playing track on the entertainment details page and in the multimedia status bar
+ * (cpl_meta_hmi.h). Part of libcicplay: cpl_hmi.cpp includes it.
  *
  * How HmiMain does it itself (the same in every build of kMetaBuilds, offsets apart):
  *
@@ -164,7 +164,7 @@ const unsigned kPuScanFrom = 0x100, kPuScanTo = 0x700;   /* inside the smallest 
 const unsigned kLabelSetVisible = 0x5c, kLabelContent = 0xe0, kContentSetId = 0x8, kContentSetString = 0xc;
 /* Status bar object: shown text and icon. */
 const unsigned kSbText = 200, kSbIcon = 0xc4;
-/* The status bar's text while CarPlay's sound is ours and current. */
+/* The status bar's text while CarPlay's sound is ours and current and no track plays. */
 const char* const kSbCarPlay = "CarPlay";
 const unsigned long kSbNoIcon = 0, kSbNoIconId = 0xffffffffUL;   /* no icon: the handle, or the id (sb_args 2) */
 /* Entertainment details page: vtable slots, and BMW's iPod lines: place(page, line, y, text rows, x), y over 1000 hides
@@ -246,11 +246,6 @@ unsigned m_put_int(char* b, unsigned n, int v) {
     while (k) b[n++] = t[--k];
     return n;
 }
-/* UTF-16 -> ASCII for the log ('?' for the rest). */
-unsigned m_put_u16(char* b, unsigned n, const unsigned short* u, unsigned len, unsigned max) {
-    for (unsigned i = 0; i < len && i < max; ++i) b[n++] = (char)(u[i] >= 0x20 && u[i] < 0x7f ? u[i] : '?');
-    return n;
-}
 void mlog(const char* s) { if (g_mh.log) g_mh.log(s); }
 void mlog2(const char* a, const char* b) { char t[200]; unsigned n = m_put_str(t, 0, a); n = m_put_str(t, n, b); t[n] = 0; mlog(t); }
 void mlog_hex(const char* a, unsigned long v) { char t[160]; unsigned n = m_put_str(t, 0, a); n = m_put_hex(t, n, v); t[n] = 0; mlog(t); }
@@ -259,10 +254,6 @@ unsigned m_put_len(char* b, unsigned n, const HmiStr* s) {
     n = m_put_str(b, n, " ("); n = m_put_int(b, n, (int)s->len); return m_put_str(b, n, " characters)");
 }
 void mlog_len(const char* a, const HmiStr* s) { char t[200]; unsigned n = m_put_str(t, 0, a); n = m_put_len(t, n, s); t[n] = 0; mlog(t); }
-/* Only for a text of ours ("CarPlay"). */
-void mlog_line(const char* a, const HmiStr* s) {
-    char t[200]; unsigned n = m_put_str(t, 0, a); t[n++] = '"'; n = m_put_u16(t, n, s->d, (unsigned)s->len, 96); t[n++] = '"'; t[n] = 0; mlog(t);
-}
 /* s is p, or p followed by a space ("B1009-500-1023B" is not "B1009-500-1023BJ (Build 106)"). */
 int is_version(const char* s, const char* p) { while (*p) if (*s++ != *p++) return 0; return *s == 0 || *s == ' '; }
 int bytes_are(unsigned long a, const unsigned char* sig) {
@@ -320,7 +311,7 @@ void sb_write(void* sb, const HmiStr* s, unsigned long icon) {
         ((Set3)g_mb->sb_set)(sb, &s->p, &icon);
     }
 }
-int sb_text_ours(void* sb) { return str_same((char*)sb + kSbText, &g_sb.text); }
+int sb_text_ours(void* sb) { return g_sb.text.len && str_same((char*)sb + kSbText, &g_sb.text); }
 /* Text and icon: with our text but an icon again, HmiMain would cut it. */
 int sb_ours(void* sb) { return sb_text_ours(sb) && word(sb, kSbIcon) == sb_no_icon(); }
 /* Keeps what HmiMain has there, to put it back; never our own text, nor the missing icon that goes with it. */
@@ -341,11 +332,11 @@ void sb_job(void* ctx, int, void*) {
         int src = sb_source();
         if (!sb) mlog("meta: status bar: no status bar object yet");
         else if (j->want.active && src == kSourceAux) {
-            str_set(&g_sb.text, j->want.text[0], j->want.n[0]);   /* always kSbCarPlay */
+            if (!sb_ours(sb)) sb_save(sb);   /* before the new text: the last one of ours is not HmiMain's */
+            str_set(&g_sb.text, j->want.text[0], j->want.n[0]);
             if (!sb_ours(sb)) {
-                sb_save(sb);
                 sb_write(sb, &g_sb.text, sb_no_icon());
-                mlog_line("meta: status bar, no icon, ", &g_sb.text);
+                mlog_len("meta: status bar, no icon", &g_sb.text);
             }
             g_sb.written = 1;
         } else if (g_sb.written) {
@@ -629,7 +620,8 @@ void* meta_poll(void*) {
         }
         int refresh = (++tick % 4) == 0;
         /* Asked again each round until it is there: the source becomes ours a moment after the sound. */
-        want_fill(&w, ours, kSbCarPlay, 0, 0);
+        const int plays = np.valid && np.title[0] && np.state != CPL_PLAY_STOPPED && np.state != CPL_PLAY_PAUSED;
+        want_fill(&w, ours, plays ? np.title : kSbCarPlay, 0, 0);
         offer(&g_job_sb, g_sb_on ? g_mh.hmi_pu : 0, g_mh.hmi_exec_off, &sb_job, &w, refresh || !g_sb.written, &told_sb);
         /* Only when it changes: BMW drawing the page again comes through the hooks. */
         want_fill(&w, ours && track, np.artist, np.album, np.title);
