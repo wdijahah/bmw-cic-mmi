@@ -1080,12 +1080,29 @@ static int ptt_stock_write() {
 }
 
 /* ---------------- early-boot nosvs.on + auto-open thread ---------------- */
-/* Runs at ~9-10 s after boot (before the auto-open thread's wait and well before iSpeech starts). */
-static void nosvs_apply() {
-    if (!sh_file_exists(CPL_NOSVS_ON)) return;
-    if (!sh_file_exists(CPL_AUXSRC)) { sh_clog("nosvs.on: auxsrc not on the CIC"); return; }
+/* Runs at ~9-10 s after boot (before the auto-open thread's wait and well before iSpeech starts). nosvs.on and auxsrc
+ * are on the HDD, which is not always mounted by then, and auxsrc's spawn can fail while the CIC starts: it then
+ * returns 0, and the auto-open thread calls it again each second, until the HDD is there and for up to
+ * CPL_NOSVS_SPAWN_TRIES spawns, even with iSpeech started by then. 1: done, whether auxsrc ran or there was nothing
+ * (more) to do. */
+static int g_nosvs_no_hdd = 0, g_nosvs_spawn_fails = 0;
+static int nosvs_apply() {
+    if (!sh_file_exists(CPL_DIR)) { g_nosvs_no_hdd = 1; return 0; }
+    if (!sh_file_exists(CPL_NOSVS_ON)) return 1;
+    if (!sh_logs && sh_file_exists(CPL_LOGS_ON)) {   /* not seen at create either, with the HDD away */
+        mkdir(CPL_LOGDIR, 0755);
+        sh_logs = 1;
+    }
+    if (g_nosvs_no_hdd) { g_nosvs_no_hdd = 0; sh_clog("nosvs.on: the HDD came after plugin create, auxsrc nosvs runs only now"); }
+    if (!sh_file_exists(CPL_AUXSRC)) { sh_clog("nosvs.on: auxsrc not on the CIC"); return 1; }
     int pid = spawnl(P_NOWAIT, CPL_AUXSRC, CPL_AUXSRC, "nosvs", (char*)0);
-    if (pid <= 0) { sh_clog_val("nosvs.on: auxsrc nosvs spawn failed, pid", pid); return; }
+    if (pid <= 0) {
+        sh_clog_val("nosvs.on: auxsrc nosvs spawn failed, errno", errno);
+        if (++g_nosvs_spawn_fails < CPL_NOSVS_SPAWN_TRIES) return 0;
+        sh_clog("nosvs.on: auxsrc nosvs not spawned, given up");
+        return 1;
+    }
+    if (g_nosvs_spawn_fails) sh_clog_val("nosvs.on: auxsrc nosvs spawned after failed tries", g_nosvs_spawn_fails);
     sh_clog_val("nosvs.on: auxsrc nosvs spawned, pid", pid);
     long t0 = sh_mono_ms();
     int st = -1;
@@ -1094,13 +1111,14 @@ static void nosvs_apply() {
         if (r == pid) {
             sh_clog_val("nosvs.on: auxsrc nosvs status", st);
             sh_clog_val("nosvs.on: auxsrc nosvs ms", (int)(sh_mono_ms() - t0));
-            return;
+            return 1;
         }
-        if (r < 0) { sh_clog("nosvs.on: waitpid failed"); return; }
-        if (sh_mono_ms() - t0 > 10000L) { sh_clog("nosvs.on: auxsrc nosvs did not end in 10 s"); return; }
+        if (r < 0) { sh_clog("nosvs.on: waitpid failed"); return 1; }
+        if (sh_mono_ms() - t0 > 10000L) { sh_clog("nosvs.on: auxsrc nosvs did not end in 10 s"); return 1; }
         struct timespec ts = { 0, 100000000L };
         nanosleep(&ts, 0);
     }
+    return 1;
 }
 
 /* ---------------- early io-usb ---------------- */
@@ -1210,7 +1228,8 @@ static void* ao_thread(void*) {
     sh_auto_crash();   /* first: early_request() asks for nothing while the marker is there */
     int early = early_request();   /* asks nothing (logged) while Auto-open is off */
     int ptt_ok = ptt_stock_write();
-    nosvs_apply();
+    g_nosvs_no_hdd = g_nosvs_spawn_fails = 0;
+    int nosvs_done = nosvs_apply();
     /* The wait lets HmiMain finish its own start before libcicplay is loaded and a Connect can be posted. With io-usb
        asked for early it is cut to CPL_AUTO_EARLY_DELAY_S: io-usb then comes ~5 s after create, the default wait would
        throw that gain away. */
@@ -1219,6 +1238,7 @@ static void* ao_thread(void*) {
         sleep(1);
         early_usb_seen();
         if (!ptt_ok) ptt_ok = ptt_stock_write();           /* /mnt/hbdebug not there yet */
+        if (!nosvs_done) nosvs_done = nosvs_apply();
     }
     if (g_ao_quit || !sh_app) return 0;
     /* Again, should the HDD not have been there at create: with Connect pressed already the loop below is skipped, and
@@ -1226,10 +1246,9 @@ static void* ao_thread(void*) {
     sh_auto_crash();
     int lib_failed = 0;
     while (!g_ao_quit && sh_app && (!sh_menu_loaded || !sh_hmi)) {
-        if (!sh_menu_loaded) {
-            sh_menu_try_deferred();
-            if (!sh_menu_loaded) { sleep(1); continue; }
-        }
+        if (!sh_menu_loaded) sh_menu_try_deferred();
+        if (!nosvs_done) nosvs_done = nosvs_apply();   /* after the menu: a late run waits for auxsrc */
+        if (!sh_menu_loaded) { sleep(1); continue; }
         if (sh_hmi) break;
         int crash = sh_auto_crash();
         int off = sh_file_exists(CPL_AUTO_OFF);
@@ -1243,6 +1262,9 @@ static void* ao_thread(void*) {
         }
         sleep(1);
     }
+    if (!nosvs_done && !g_ao_quit) nosvs_done = nosvs_apply();   /* the menu and Connect came while the loop slept */
+    if (!nosvs_done && g_nosvs_spawn_fails)   /* a late HDD left fewer seconds for the tries */
+        sh_clog_val("nosvs.on: auxsrc nosvs not spawned, given up after tries", g_nosvs_spawn_fails);
     if (!g_ao_quit && sh_app && sh_hmi && sh_menu_loaded) {
         sh_auto_crash();   /* HDD may have mounted after the initial delay */
         sh_hmi->ao_loop(&g_ao_quit);
