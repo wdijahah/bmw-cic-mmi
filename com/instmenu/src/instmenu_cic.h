@@ -2,6 +2,8 @@
  *
  * - Whether the CIC supports the plugins: BMW's own /opt/bin/codingtool reads REMOTE_HMI (HmiMain loads plugins only
  *   with it aktiv). Read only: nothing here writes the coding.
+ * - SVS and MIC_OVER_MOST, as codingtool reads them (voice and call audio need them), and whether each is set as the
+ *   main README asks. Read only too.
  * - CarPlay's switch files the Config menu turns on and off (Auto-open, the drive side), and the disconnect delay it
  *   sets (offdelay.txt). With CarPlay on the
  *   CIC: its file in /mnt/hbdebug/cpl, mirrored in the stick's CPLSET/ so the next CarPlay install keeps the choice.
@@ -73,41 +75,115 @@ enum {
     IM_SUPPORT_RECOMMEND = 4
 };
 
-/* IM_SUPPORT_YES when codingtool reads REMOTE_HMI aktiv, IM_SUPPORT_NO when it reads another value, IM_SUPPORT_UNKNOWN
- * when there is no codingtool or its answer is not the one line it prints ("codingtool set  gHMI fREMOTE_HMI vAKTIV
- * # 0x1"). */
-static int im_remote_hmi_support(const im_cic_env *env) {
-    char cmd[300], line[160], first[160], value[64], code[32], extra;
+/* codingtool's value of field in group (e.g. "vAKTIV") into value: 0, or -1 when there is no codingtool or its answer
+ * is not the one line it prints ("codingtool set  gHMI fREMOTE_HMI vAKTIV # 0x1"). tag starts each log line, name is
+ * the field as the log calls it. */
+static int im_codingtool_get(const im_cic_env *env, const char *tag, const char *group, const char *field,
+                             const char *name, char *value, size_t n) {
+    char cmd[300], line[160], first[160], g[64], f[64], v[64], code[32], extra;
     FILE *p;
     int lines = 0, rc;
-    if (!env->codingtool_path || !env->popen_fn || !env->pclose_fn) return IM_SUPPORT_UNKNOWN;
+    if (!env->codingtool_path || !env->popen_fn || !env->pclose_fn) return -1;
     if (access(env->codingtool_path, X_OK) != 0) {
-        im_cic_log(env, "support: no codingtool at %s (errno %d)", env->codingtool_path, errno);
-        return IM_SUPPORT_UNKNOWN;
+        im_cic_log(env, "%s: no codingtool at %s (errno %d)", tag, env->codingtool_path, errno);
+        return -1;
     }
-    if (snprintf(cmd, sizeof cmd, "%s get gHMI fREMOTE_HMI", env->codingtool_path) >= (int)sizeof cmd)
-        return IM_SUPPORT_UNKNOWN;
+    if (snprintf(cmd, sizeof cmd, "%s get %s %s", env->codingtool_path, group, field) >= (int)sizeof cmd) return -1;
     if (!(p = env->popen_fn(cmd, "r"))) {
-        im_cic_log(env, "support: codingtool popen errno %d", errno);
-        return IM_SUPPORT_UNKNOWN;
+        im_cic_log(env, "%s: codingtool popen errno %d", tag, errno);
+        return -1;
     }
     first[0] = 0;
     while (fgets(line, sizeof line, p)) {
         line[strcspn(line, "\r\n")] = 0;
         if (!line[0]) continue;
         if (!lines++) memcpy(first, line, sizeof first);
-        im_cic_log(env, "support: codingtool: %s", line);
+        im_cic_log(env, "%s: codingtool: %s", tag, line);
     }
     rc = env->pclose_fn(p);
     if (rc != 0) {
-        im_cic_log(env, "support: codingtool exit %d", rc);
-        return IM_SUPPORT_UNKNOWN;
+        im_cic_log(env, "%s: codingtool exit %d", tag, rc);
+        return -1;
     }
-    if (lines != 1 || sscanf(first, " codingtool set gHMI fREMOTE_HMI %63s # %31s %c", value, code, &extra) != 2) {
-        im_cic_log(env, "support: codingtool gave %d lines, not one REMOTE_HMI value", lines);
-        return IM_SUPPORT_UNKNOWN;
+    if (lines != 1 || sscanf(first, " codingtool set %63s %63s %63s # %31s %c", g, f, v, code, &extra) != 4 ||
+        strcmp(g, group) || strcmp(f, field) || strlen(v) >= n) {
+        im_cic_log(env, "%s: codingtool gave %d lines, not one %s value", tag, lines, name);
+        return -1;
     }
+    strcpy(value, v);
+    return 0;
+}
+
+/* IM_SUPPORT_YES when codingtool reads REMOTE_HMI aktiv, IM_SUPPORT_NO when it reads another value, IM_SUPPORT_UNKNOWN
+ * when it reads none. */
+static int im_remote_hmi_support(const im_cic_env *env) {
+    char value[64];
+    if (im_codingtool_get(env, "support", "gHMI", "fREMOTE_HMI", "REMOTE_HMI", value, sizeof value) != 0)
+        return IM_SUPPORT_UNKNOWN;
     return strcmp(value, "vAKTIV") ? IM_SUPPORT_NO : IM_SUPPORT_YES;
+}
+
+/* ---- SVS and MIC_OVER_MOST, as codingtool reads them ---- */
+
+/* The other two CIC codings of the main README's table, for calls and Siri. codingtool's own table (1123S) has two
+ * values for each, vAKTIV and vNICHT_AKTIV. Read only, like REMOTE_HMI. */
+#define IM_CODINGS 2
+static const struct {
+    const char *name, *group, *field;
+    int check; /* vNICHT_AKTIV is right with the microphone wired to the CIC, which the menu cannot tell:
+                  IM_CODING_CHECK (and vAKTIV is right only without) */
+} kImCodings[IM_CODINGS] = {{"SVS", "gHMI", "fSVS", 0},
+                            {"MIC_OVER_MOST", "gTELEFON_TELEMATIK_ONLINE", "fMIC_OVER_MOST", 1}};
+
+/* Whether a coding is set as the README asks: SVS aktiv; MIC_OVER_MOST aktiv, or nicht_aktiv with the microphone wired
+ * to the CIC itself (IM_CODING_CHECK). */
+enum { IM_CODING_NOT_READ = 0, IM_CODING_RIGHT = 1, IM_CODING_WRONG = 2, IM_CODING_CHECK = 3 };
+
+typedef struct {
+    int state[IM_CODINGS];      /* IM_CODING_*, in kImCodings' order */
+    char value[IM_CODINGS][24]; /* as shown: T_CODING_AKTIV, T_CODING_NOT_AKTIV, T_CODING_NOT_READ, or codingtool's
+                                   value without its v */
+} im_coding;
+
+/* v: codingtool's values (vAKTIV, ...) in kImCodings' order, 0 for one not read. */
+static void im_coding_from_values(im_coding *cd, const char *const v[IM_CODINGS]) {
+    int i;
+    memset(cd, 0, sizeof *cd);
+    for (i = 0; i < IM_CODINGS; i++) {
+        const char *shown = !v[i] ? T_CODING_NOT_READ : !strcmp(v[i], "vAKTIV") ? T_CODING_AKTIV
+                            : !strcmp(v[i], "vNICHT_AKTIV") ? T_CODING_NOT_AKTIV : v[i] + (v[i][0] == 'v');
+        snprintf(cd->value[i], sizeof cd->value[i], "%s", shown);
+        cd->state[i] = !v[i] ? IM_CODING_NOT_READ
+                       : !strcmp(v[i], "vAKTIV") ? IM_CODING_RIGHT
+                       : kImCodings[i].check && !strcmp(v[i], "vNICHT_AKTIV") ? IM_CODING_CHECK : IM_CODING_WRONG;
+    }
+}
+
+/* Any of them read: the main menu shows them. Else the line would only say "not read" for each, and without
+ * codingtool REMOTE_HMI's text says so already. */
+static int im_coding_any(const im_coding *cd) {
+    int i;
+    for (i = 0; i < IM_CODINGS; i++)
+        if (cd->state[i] != IM_CODING_NOT_READ) return 1;
+    return 0;
+}
+
+static void im_coding_read(const im_cic_env *env, im_coding *cd) {
+    static const char *const kVerdict[] = {"", ": right", ": not right (the README asks aktiv)",
+                                           ": right only with the microphone wired to the CIC itself"};
+    char v[IM_CODINGS][64], tag[32];
+    const char *got[IM_CODINGS];
+    int i;
+    for (i = 0; i < IM_CODINGS; i++) {
+        snprintf(tag, sizeof tag, "coding %s", kImCodings[i].name);
+        got[i] = im_codingtool_get(env, tag, kImCodings[i].group, kImCodings[i].field, kImCodings[i].name, v[i],
+                                   sizeof v[i]) == 0 ? v[i] : 0;
+    }
+    im_coding_from_values(cd, got);
+    for (i = 0; i < IM_CODINGS; i++)
+        im_cic_log(env, "coding: %s %s%s%s", kImCodings[i].name, cd->value[i], kVerdict[cd->state[i]],
+                   cd->state[i] == IM_CODING_RIGHT && kImCodings[i].check
+                       ? " unless the microphone is wired to the CIC itself" : "");
 }
 
 /* The text after the version on the main menu. */
