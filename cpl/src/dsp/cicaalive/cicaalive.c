@@ -309,7 +309,8 @@ static struct {
 } d = { 0, 0, 0, 0, {-1, 0, 0}, 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
 /* The DSP session ended stuck: a stream buffer not given back, or stream 0x20 not to be had. dev-dspipc keeps the
  * channel and its memory after that (its drain and free fail), so no later session of this boot opens it again until
- * the DSP reboots: cicaalive then exits AAP_EXIT_DSP_STUCK, and the plugin reboots the DSP before the next session. */
+ * the DSP reboots: cicaalive then exits AAP_EXIT_DSP_STUCK, and the plugin reboots the DSP before the next display
+ * start. */
 static int g_dsp_stuck;
 
 /* DSP callbacks run on libdspipc's own threads (small stack, unknown size
@@ -1391,7 +1392,7 @@ int main(int argc, char **argv)
         if (k == OPT_RETIRED) lg("opt.retired: OPTION RETIRED: \"%s\" is no longer an option (%s): ignored, nothing changes", argv[i], why);
         else if (k == OPT_REFUSED) lg("OPTION REFUSED: \"%s\" (unknown or out of range), its default is used", argv[i]); } }
     rc = live(0);
-    if (rc && g_dsp_stuck) { lg("the DSP is stuck: exit %d, the plugin reboots the DSP before the next session", AAP_EXIT_DSP_STUCK); rc = AAP_EXIT_DSP_STUCK; }
+    if (rc && g_dsp_stuck) { lg("the DSP is stuck: exit %d, the plugin reboots the DSP before the next display start", AAP_EXIT_DSP_STUCK); rc = AAP_EXIT_DSP_STUCK; }
     g_quit = 1; usleep(120000); mq_drain();
     lg("cicaalive exit rc=%d", rc);
     g_lq_quit = 1; pthread_mutex_lock(&g_lq.mu); g_lq.run = 0; pthread_mutex_unlock(&g_lq.mu); lg_drain();
