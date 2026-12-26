@@ -1068,7 +1068,8 @@ static int cmd_u32(const char *name, unsigned id, uint32_t v) { return send_cmd(
 static int dsp_open(void)
 {
     int rc; unsigned char lvl[4] = {(unsigned char)(g_vo_noclock ? DBG_OPEN_RETRY : g_dbglvl), DBG_OPT, 0, 0};
-    rc = dspipc_create("/dev/dspipc/dm642.0/", &d.h); lg("dspipc_create rc=%d h=%p", rc, d.h); if (rc) return -1;
+    rc = dspipc_create("/dev/dspipc/dm642.0/", &d.h); lg("dspipc_create rc=%d h=%p", rc, d.h);
+    if (rc) { d.h = 0; return -1; }   /* the 2 it leaves there is no handle: dsp_close() must not destroy it */
     rc = dspipc_alloc(d.h, 0x840c, &d.mem); lg("dspipc_alloc rc=%d ptr=%p id=%d", rc, (void *)d.mem.ptr, d.mem.id); if (rc) return -1;
     d.have_mem = 1; memset(d.mem.ptr, 0xff, 0x840c);
     rc = dspipc_opencommandchannel_prio(d.h, 0x15, on_cmd, &d, &d.dbg, g_rtprio ? g_rtprio : 10); lg("open dbg 0x15 rc=%d", rc);
