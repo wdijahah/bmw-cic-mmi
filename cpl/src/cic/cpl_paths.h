@@ -122,6 +122,10 @@
   3 /* failed USB watches while io-usb is up -> "noUSB" until the button */
 #define CPL_AUTO_USB_RETRY_MS 10000
 #define CPL_AUTO_OK_MS 10000
+/* The phone left with its picture on the screen: the display stops this long after, not with the session, which stays
+ * for screen mirroring and calls the phone back. In logs a phone back from a short drop needed up to 21 s, any other
+ * 35 s or more. */
+#define CPL_PHONE_GONE_MS 25000
 /* The automatic Connect's job has not run on the HMI thread: given up after
  * CPL_AUTO_JOB_MS, but after CPL_AUTO_JOB_MAX_MS while the session started ahead of
  * it is alive (seen: 30.3 s in the queue, with the phone connected after 12). */

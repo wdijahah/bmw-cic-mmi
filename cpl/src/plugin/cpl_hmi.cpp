@@ -424,6 +424,8 @@ static volatile int g_bye = 0;            /* Disconnect pressed since the last C
 /* Background audio (MENU keeps the sound). See "background audio" below. */
 static int g_cam = 0;                         /* camera guard: a camera / PDC view has the screen, nothing of ours is shown */
 static volatile int g_disp_hidden = 0;    /* HMI thread: picture hidden, route, 0x80 and cicaalive kept */
+/* HmiMain's application when the display stopped because the phone stayed away, or at Connect after that; -1 none. */
+static volatile int g_gone_app = -1;
 static volatile int g_disp_closed = 0;    /* HMI thread -> poll thread: the player ended (any reason) */
 /* The user left CarPlay for another audio source: the stock RADIO key on the CarPlay page, or another source picked
  * while the picture was hidden. For CPL_SRC_AWAY_MS after it, page 410 shown again or a focus gain is HmiMain's own
@@ -3088,6 +3090,9 @@ static void* cp_poll_thread(void*) {
     int live_req = 0, dsp_ok = 0, hidden_req = 0, aux_wait_said = 0, prep_posted = 0;
     long pic_ms = 0;
     clog("=== CarPlay session ===");
+    long gone_ms = 0;                            /* since when the phone and its picture have been gone, 0 not */
+    int app_now = -1;                            /* HmiMain's application now, compared with g_gone_app */
+    g_gone_app = -1;
     g_aux = 0;
     aux_start();                                 /* first: it runs while the DSP link, the probe and the phone do */
     apnnav_start();
@@ -3109,6 +3114,17 @@ static void* cp_poll_thread(void*) {
         aux_ensure();
         status_show(app, snap(g_cp_status(), st, sizeof st));
         int want = g_live_user;
+        /* The display was stopped because the phone stayed away, and it is back. A user who has gone to another of
+           HmiMain's applications meanwhile (RADIO, the menu) has left CarPlay: Connect brings it back. */
+        if (!want) g_gone_app = -1;              /* left in the usual way: coming back starts it as usual */
+        if (g_gone_app >= 0 && !cam_view_mem()) app_now = cam_app();
+        if (g_gone_app >= 0 && want && !live_req && g_cp_video()) {
+            if (app_now >= 0 && app_now != g_gone_app) {
+                g_live_user = 0; g_focus_left = 1; want = 0; screen_visible_sync();
+                clog_val("the iPhone is back, but the user has left CarPlay's page -> CarPlay stays off, application", app_now);
+            }
+            g_gone_app = -1;
+        }
         /* The player ended by itself while the user was away (another source picked,
            the sink taken, an error): nothing is requested any more. */
         if (g_disp_closed) {
@@ -3131,6 +3147,19 @@ static void* cp_poll_thread(void*) {
             if (src_away()) { live_req = 0; clog("user left CarPlay for another audio source -> stop display"); auto_request(4); }
             else if (bg_audio_ok()) { hidden_req = 1; clog("user left CarPlay -> hide picture, keep audio"); auto_request(5); }
             else { live_req = 0; clog("user left CarPlay -> stop display"); auto_request(4); }
+        }
+        /* The last picture would stay on the screen, and 0x80 ours, until the user leaves CarPlay. The start above brings
+           the display back with the phone. Only a display that is up (or waits for a voice answer): one that is closed
+           already, for another source, is not to come back with the phone. A hidden one stays, the phone's music goes on
+           once it is back; a user who returns before that gets the page instead of the old picture. Not under a view:
+           CarPlay's page could not be opened then. */
+        if (!live_req || g_cp_video()) gone_ms = 0;
+        else if (!gone_ms) gone_ms = mono_ms();
+        else if ((g_live_disp || g_v.begin_wait) && !hidden_req && !g_cam && !cam_view_mem() &&
+                 (unsigned long)(mono_ms() - gone_ms) > (unsigned long)CPL_PHONE_GONE_MS) {
+            live_req = 0; gone_ms = 0; g_gone_app = app_now = cam_app();
+            clog_val("  active application", app_now);
+            clog_val("the iPhone stayed away -> stop display, ms", CPL_PHONE_GONE_MS); auto_request(4);
         }
         ao_alive(&pic_ms);
         if (g_ao_running && g_live_disp && g_session_shown && (unsigned long)(mono_ms() - g_live_disp_ms) > (unsigned long)CPL_AUTO_OK_MS) ao_done(1, 0);
@@ -3190,6 +3219,7 @@ static int do_connect(void* app, int automatic) {
     if (g_cp_polling) {             /* running in the background -> bring it back */
         if (automatic) { ao_cancel("auto-open: session already running"); return 0; }
         src_away_clear();
+        if (g_gone_app >= 0 && !cam_view_mem()) g_gone_app = cam_app();   /* CarPlay is wanted from here */
         g_live_user = 1; g_focus_left = 0;
         screen_visible_sync();
         /* No picture of the phone (it left, or never came: "Waiting for iPhone"): Connect calls it now, past a
