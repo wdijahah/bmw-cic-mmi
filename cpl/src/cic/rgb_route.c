@@ -799,7 +799,7 @@ static void first_kf_ask(long long now)
     uint32_t ssn, sent = cpr_sent(&ssn);
     R.first_kf_ms = now;
     R.first_kfs++;
-    asked = video_dsp_request_key_frame(KEY_FRAME_NEED);
+    asked = video_dsp_request_key_frame(R.first_kfs == 1 ? KEY_FRAME_NEED : KEY_FRAME_AGAIN);
     if (R.first_kfs == 1)
         LOGI(TAG, "rgb.dsp.first_key_frame: cfg_seq %u configured: key frame %s (ask 1; host sent %u, %s)",
              (unsigned)R.cfg_seq, asked ? "asked" : "NOT asked (no hook: no session)", (unsigned)sent,

@@ -193,6 +193,14 @@ static size_t g_gop_len, g_gop_cap;
 static uint32_t g_gop_lens[MIRROR_GOP_MAX_FRAMES];
 static int g_gop_n;
 static int g_gop_over;      /* past the cap since the last IDR */
+/* CarPlay's first picture: the phone's first IDR usually comes before cicaalive reads the ring, and sometimes no other
+ * one follows for seconds, whatever is asked. So from the stream's opening until the DSP has made a picture, CarPlay's
+ * frames since the last IDR are kept in the same place (g_first_keep, under g_video_lock), and given again when
+ * rgb_route.c still has no picture a second after asking the phone (g_first_again: KEY_FRAME_AGAIN). */
+static volatile int g_first_keep, g_first_again;
+static void gop_clear(void);
+static void gop_add(const uint8_t *data, size_t len);
+static void first_keep_end(void);
 
 /* Separate mutexes for video (s->video, s->video_cfg*) and audio (s->audio,
  * s->slots, s->audio_streams) against the AirPlay threads (callbacks) and the
@@ -362,6 +370,7 @@ static void media_close(struct session *s)
     pthread_mutex_unlock(&g_audio_lock);
 
     pthread_mutex_lock(&g_video_lock);
+    first_keep_end();
     video_close(s->video);
     s->video = NULL;
     pthread_mutex_unlock(&g_video_lock);
@@ -389,6 +398,8 @@ static void media_apply(struct session *s)
             video_configure(s->video, VIDEO_H264, s->mirror_cfg, s->mirror_cfg_len);
         else if (!g_mirror_live && s->video_cfg_len)
             video_configure(s->video, VIDEO_H264, s->video_cfg, s->video_cfg_len);
+        g_first_again = 0;
+        g_first_keep = s->video && !g_mirror_live && cpr_stream_on();
         pthread_mutex_unlock(&g_video_lock);
 
         pthread_mutex_lock(&g_audio_lock);
@@ -459,6 +470,8 @@ static void worker_wait(long ms)
 static void on_key_frame_request(void *user, enum key_frame_reason reason)
 {
     (void)user;
+    if (reason == KEY_FRAME_AGAIN)
+        g_first_again = 1;
     if (reason == KEY_FRAME_CATCH_UP)
         g_want_catch_up = 1;
     else
@@ -483,6 +496,8 @@ static void on_video_config(void *user, int stream_type, enum airplay_video_code
         return;
     }
     pthread_mutex_lock(&g_video_lock);
+    if (g_first_keep && (len != s->video_cfg_len || memcmp(s->video_cfg, record, len) != 0))
+        gop_clear();              /* frames of the old size: the IDR that follows starts again */
     memcpy(s->video_cfg, record, len);
     s->video_cfg_len = len;
     int rc = s->video && !g_mirror_live ? video_configure(s->video, VIDEO_H264, record, len) : 0;
@@ -599,6 +614,8 @@ static void on_video_frame(void *user, int stream_type, const uint8_t *data, siz
             }
             g_video_need_idr = 0;
         }
+        if (g_first_keep)
+            gop_add(data, len);
         video_frame_length4(s->video, data, len);
     }
     pthread_mutex_unlock(&g_video_lock);
@@ -621,8 +638,8 @@ static void gop_add(const uint8_t *data, size_t len)
     else if (g_gop_n == 0 || g_gop_over)
         return;                   /* no IDR kept: nothing to add to */
     if (g_gop_n >= MIRROR_GOP_MAX_FRAMES || g_gop_len + len > MIRROR_GOP_MAX_BYTES) {
-        LOGI(TAG, "mirroring: %d frames (%lu KB) since the last IDR: no more kept until the next one", g_gop_n,
-             (unsigned long)(g_gop_len / 1024));
+        LOGI(TAG, "%s: %d frames (%lu KB) since the last IDR: no more kept until the next one",
+             g_mirror_live ? "mirroring" : "first picture", g_gop_n, (unsigned long)(g_gop_len / 1024));
         g_gop_n = 0;
         g_gop_len = 0;
         g_gop_over = 1;
@@ -650,18 +667,62 @@ static void gop_add(const uint8_t *data, size_t len)
     g_gop_lens[g_gop_n++] = (uint32_t)len;
 }
 
+/* Caller holds g_video_lock. The kept frames to the DSP side again; how many, *bytes their size. */
+static int gop_give(struct video *v, size_t *bytes)
+{
+    int n;
+    size_t off = 0;
+    for (n = 0; n < g_gop_n; n++) {
+        video_frame_length4(v, g_gop + off, g_gop_lens[n]);
+        off += g_gop_lens[n];
+    }
+    *bytes = off;
+    return n;
+}
+
+/* Caller holds g_video_lock. */
+static void first_keep_end(void)
+{
+    if (!g_first_keep)
+        return;
+    g_first_keep = 0;
+    gop_clear();
+    free(g_gop);
+    g_gop = NULL;
+    g_gop_cap = 0;
+}
+
+/* Worker, every tick: ends the keeping once the DSP has made a picture, else gives the kept frames again when
+ * rgb_route.c wants that, once the ring has a reader. Not while frames after them are missing (the picture was hidden),
+ * nor while the reader still has frames to read: a DSP that does not start would only get its ring filled up. */
+static void first_tick(struct session *s)
+{
+    int n = 0, unread;
+    size_t bytes = 0;
+    if (!g_first_keep)
+        return;
+    pthread_mutex_lock(&g_video_lock);
+    if (cpr_picture_done()) {
+        first_keep_end();
+    } else if (g_first_keep && g_first_again && (unread = video_dsp_unread(s->video)) >= 0) {
+        g_first_again = 0;
+        if (!unread && !g_video_need_idr && g_screen_visible)
+            n = gop_give(s->video, &bytes);
+    }
+    pthread_mutex_unlock(&g_video_lock);
+    if (n)
+        LOGI(TAG, "first picture: still none: the %d frames since the phone's last IDR given again (%lu KB)", n,
+             (unsigned long)(bytes / 1024));
+}
+
 /* Worker: the DSP side wants a key frame while mirroring. */
 static void mirror_replay(struct session *s)
 {
     int n = 0;
     size_t off = 0;
     pthread_mutex_lock(&g_video_lock);
-    if (s->video && g_mirror_live) {
-        for (n = 0; n < g_gop_n; n++) {
-            video_frame_length4(s->video, g_gop + off, g_gop_lens[n]);
-            off += g_gop_lens[n];
-        }
-    }
+    if (s->video && g_mirror_live)
+        n = gop_give(s->video, &off);
     pthread_mutex_unlock(&g_video_lock);
     LOGI(TAG, "mirroring: key frame wanted: %s", n ? "the frames since the last IDR given again"
                                                    : "none kept (waiting for the phone's next IDR)");
@@ -787,12 +848,13 @@ static void hidden_screen_tick(struct airplay_server *airplay, long long now_ms)
 
 /* Worker: while CarPlay's screen is being asked back (after mirroring or hidden display) or while the display is
  * intentionally hidden, the picture route waits for it (cicplay_rgb_screen_wait) so it does not trip no-picture
- * timeouts; when the wait ends, whether the screen stream is open says if it came back. */
+ * timeouts; when the wait ends, whether the screen stream is open says if it came back. Shown again, it goes on until
+ * hidden_screen_tick has asked for the screen. */
 static int g_screen_back_was;
 static void screen_back_watch(struct airplay_server *airplay)
 {
     int waiting = airplay_screen_back_running(airplay) ||
-                  (!g_screen_visible && !g_mirror_live && g_video_ready);
+                  ((!g_screen_visible || !g_hidden_vis_was) && !g_mirror_live && g_video_ready);
     if (waiting == g_screen_back_was)
         return;
     g_screen_back_was = waiting;
@@ -807,6 +869,7 @@ static void on_mirror_stream(void *user, int on)
     pthread_mutex_lock(&g_video_lock);
     g_mirror_ready = 0;
     s->mirror_cfg_len = 0;
+    first_keep_end();
     g_mirror_live = on;
     gop_clear();
     if (s->video) {
@@ -817,6 +880,8 @@ static void on_mirror_stream(void *user, int on)
                       "is opened again");
         else if (!on && s->video_cfg_len)
             video_configure(s->video, VIDEO_H264, s->video_cfg, s->video_cfg_len);
+        g_first_again = 0;
+        g_first_keep = s->video && !on && cpr_stream_on();
     }
     pthread_mutex_unlock(&g_video_lock);
     LOGI(TAG, "screen mirroring stream %s: %s", on ? "up" : "ended",
@@ -2446,6 +2511,7 @@ static void *worker(void *arg)
         }
         clock_gettime(CLOCK_MONOTONIC, &now);
         long since = (now.tv_sec - last_idr.tv_sec) * 1000L + (now.tv_nsec - last_idr.tv_nsec) / 1000000L;
+        first_tick(&s);
         if (key_frame_serve(&s, airplay, since))
             last_idr = now;
         screen_back_watch(airplay);

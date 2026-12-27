@@ -641,6 +641,11 @@ void video_frame_length4(struct video *v, const uint8_t *data, size_t len)
     video_frame_submit(v, data, len, 1);
 }
 
+int video_dsp_unread(const struct video *v)
+{
+    return v && v->ring && v->reader_alive && v->ring->reader_pid ? (int)ring_backlog(v->ring) : -1;
+}
+
 void video_close(struct video *v)
 {
     if (!v)

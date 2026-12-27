@@ -384,6 +384,16 @@ uint32_t cpr_session(unsigned *gen)
     return s;
 }
 
+int cpr_picture_done(void)
+{
+    int r;
+    pthread_mutex_lock(&g_lock);
+    r = g_mb && g_session && g_mb[CPR_D_MAGIC] == CPR_DSP_MAGIC && g_mb[CPR_D_SESSION] == g_session &&
+        g_mb[CPR_D_DONE_SEQ] != 0;
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
 size_t cpr_sei_record(uint8_t *out, size_t cap, uint32_t *session, uint32_t *bus)
 {
     uint32_t s, b;

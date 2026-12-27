@@ -150,6 +150,9 @@ uint32_t cpr_session_begin(void);
 /* The current session id (0 = none) and a counter that changes with every new session. */
 uint32_t cpr_session(unsigned *gen);
 
+/* 1 once the DSP has written a picture of the current session into a surface. */
+int cpr_picture_done(void);
+
 /* The SEI for the current session as a 4-byte-length-prefixed NAL (the frame record's
  * form): writes 4 + CPR_SEI_LEN bytes and returns that, or 0 when nothing is to be sent
  * (route off, no session, no mailbox). */

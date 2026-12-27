@@ -1480,12 +1480,12 @@ static void slog_dump(const char* tag) {
  *    video layer 26 counter is on: our list released, the picture back once that is over (l1_lost, rgb_show);
  *  - every way the screen goes back to the HMI (menu_restore, cam_tick, destroy) hands L1 back first;
  *  - not offered, start failed (no L1), FAILED (no DSP picture within 8 s, an L1 error; the capture bound back by
- *    libcicplay), no picture within CPP_RGB_WAIT_MS, show list refused: the display stops with a status text and a
- *    log line. Nothing else is tried; the next start is the user's (Connect);
+ *    libcicplay), no picture within CPP_RGB_WAIT_MS on the screen, show list refused: the display stops with a status
+ *    text and a log line. Nothing else is tried; the next start is the user's (Connect);
  *  - display stop: cicplay_rgb_stop() (L1 handed back, enable 0) and the HMI list back at once (rgb_hide), the
  *    surfaces freed later in cicplay_rgb_poll, after cicaalive ended and 0x80 is released, once the DSP is idle (kept
  *    ticking for it). */
-#define CPP_RGB_WAIT_MS 20000   /* never shown this long after the start: libcicplay's 8 s do not run while it waits for the DSP of the last display */
+#define CPP_RGB_WAIT_MS 20000   /* never shown this long after the start, or after a hidden page came back: libcicplay's 8 s do not run while it waits for the DSP of the last display */
 static int rgb_lib() { return g_cp_rgb_offered && g_cp_rgb_start && g_cp_rgb_poll && g_cp_rgb_stop && g_cp_l1_state; }
 static void rgb_stop_lib(const char* why) {
     clog(why);
@@ -1614,7 +1614,7 @@ static const char* rgb_tick() {
         if (st == CPL_RGBST_SHOWING) {
             g_rgb_seen = 1;
             if (!g_rgb_shown && !g_disp_hidden && g_iba_layer && !rgb_show()) return CPL_MSG_PIC_LAYER_REFUSED;
-        } else if (!g_rgb_seen && (unsigned long)(mono_ms() - g_rgb_begin_ms) > (unsigned long)CPP_RGB_WAIT_MS)
+        } else if (!g_rgb_seen && !g_disp_hidden && (unsigned long)(mono_ms() - g_rgb_begin_ms) > (unsigned long)CPP_RGB_WAIT_MS)
             return CPL_MSG_PIC_TIMEOUT;
         return 0;
     }
@@ -2199,6 +2199,7 @@ static int disp_show(void* app, long now) {
     /* Shown again before the take: from the take on, libcicplay's flip thread asks l1_auto every 20 ms, and "hidden"
        there gives the screen back at once (the camera guard then took it up again a second later). */
     g_disp_hidden = 0;
+    if (!g_rgb_seen) g_rgb_begin_ms = now;   /* hidden, the phone sent no picture: it gets the whole wait again */
     g_live_disp = 1; g_live_disp_ms = now;
     /* The RGB route went on (the flip thread kept flipping while hidden): its list again at
        once, or at its first picture (rgb_tick, which also ends the display if it fails). */
