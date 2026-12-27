@@ -214,6 +214,7 @@ static int g_hidden_take_delay_ms = HIDDEN_TAKE_DELAY_MS;
 static int g_hidden_vis_was = 1;
 static long long g_hidden_since_ms = 0;
 static int g_hidden_took = 0;
+static volatile int g_session_new = 0;     /* another connection became the session: hidden_screen_tick starts over */
 static volatile int g_mirror_session = 0;  /* 1 between on_mirror_session(1) and on_mirror_session(0) */
 static long long g_mirror_end_ms = 0;      /* mono_ms() when mirroring ended while hidden (under g_lock) */
 void cicplay_l1_release(const char *why);  /* rgb_route.c: L1 handed back, the camera bound back (idempotent) */
@@ -727,6 +728,10 @@ static void hidden_screen_reset(void)
 
 static void hidden_screen_tick(struct airplay_server *airplay, long long now_ms)
 {
+    if (g_session_new) {
+        g_session_new = 0;
+        hidden_screen_reset();
+    }
     if (!airplay || g_state != AIRPLAY_STATE_ACTIVE || !g_video_ready) {
         if (g_state != AIRPLAY_STATE_ACTIVE)
             hidden_screen_reset();
@@ -1207,6 +1212,12 @@ static void on_session_state(void *user, enum airplay_state state)
                                         CPL_MSG_STATE_VERIFIED, CPL_MSG_STATE_SETTING_UP,
                                         CPL_MSG_STATE_RUNNING, CPL_MSG_STATE_DISCONNECTED};
     (void)user;
+    if (state == AIRPLAY_STATE_ACTIVE && g_state == AIRPLAY_STATE_ACTIVE) {
+        /* The phone is back on a new connection, the old one is not over yet: its video and call mode are. */
+        g_video_ready = 0;
+        g_call_mode = 0;
+        g_session_new = 1;
+    }
     g_state = state;
     if (state != AIRPLAY_STATE_LISTENING) {
         g_start_sent_ms = 0;   /* the phone came: no connect timeout while it stays */
