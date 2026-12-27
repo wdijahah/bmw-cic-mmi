@@ -721,6 +721,7 @@ static pthread_cond_t g_cd_c;
 static pthread_once_t g_cd_once = PTHREAD_ONCE_INIT;
 static unsigned g_cd_seq;     /* 0bda:1a2b insertions io-usb reported */
 static int64_t g_cd_seen_ms;  /* when the last one was */
+static unsigned g_cd_done;    /* the last insertion cd_thread is through with: its eject sent, or failed for good */
 static int g_cd_running;      /* cd_thread runs */
 
 static void cd_init(void)
@@ -744,6 +745,16 @@ static int cd_listed(usbd_device_instance_t *out)
         }
     pthread_mutex_unlock(&g_mx);
     return found;
+}
+
+/* The CD-ROM's eject is still to come: cd_thread waits until it can send it. */
+static int cd_pending(void)
+{
+    int p;
+    pthread_mutex_lock(&g_cd_m);
+    p = g_cd_running && g_cd_done != g_cd_seq;
+    pthread_mutex_unlock(&g_cd_m);
+    return p;
 }
 
 enum { CD_SENT, CD_FAILED, CD_HELD };
@@ -923,7 +934,7 @@ static int cd_eject_once(const usbd_device_instance_t *inst, int late, struct cd
 
 static void *cd_thread(void *arg)
 {
-    unsigned done = 0, seq = 0;
+    unsigned seq = 0;
     static struct cd_look look; /* only this thread's (one runs at a time); 3 KB off its stack */
     usbd_device_instance_t inst;
     (void)arg;
@@ -933,7 +944,7 @@ static void *cd_thread(void *arg)
             seq = g_cd_seq;
             memset(&look, 0, sizeof(look));
         }
-        if (seq == done) { /* sent, or failed for good: wait for it to leave or come again */
+        if (seq == g_cd_done) { /* sent, or failed for good: wait for it to leave or come again */
             pthread_cond_wait(&g_cd_c, &g_cd_m);
             continue;
         }
@@ -942,7 +953,7 @@ static void *cd_thread(void *arg)
         int r = cd_eject_once(&inst, late, &look);
         pthread_mutex_lock(&g_cd_m);
         if (r != CD_HELD) {
-            done = seq;
+            g_cd_done = seq;
             continue;
         }
         int ms = late ? CD_UMASS_MS : CD_ATTACH_MS;
@@ -1182,6 +1193,12 @@ int cp_rtl_qnx_probe(int wait_ms)
  * later, so EBUSY is waited out, up to the open's deadline. Any other error ends it at once. */
 #define ATTACH_RETRY_MS 250
 
+/* An open that finds the dongle still a CD-ROM whose eject is to come (devb-umass has it: about a minute, see above)
+ * waits for it, this long at most from its start. From the eject on, the Wi-Fi/Bluetooth device has CD_AFTER_MS more to
+ * come and to be attached (vdev-medialaunch looks each of its interfaces over first). */
+#define CD_OPEN_MAX_MS 120000
+#define CD_AFTER_MS 15000
+
 static int attach_wait(usbd_device_instance_t *in, const char *what, int64_t deadline_ms, int (*cancelled)(void),
                        struct usbd_device **dev)
 {
@@ -1217,8 +1234,8 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
                                    struct rtl_usb **wlan_out, struct bt_hci_usb **bt_out)
 {
     usbd_device_instance_t wlan_in, bt_in;
-    int has_wlan = 0, has_bt = 0, has_cdrom = 0;
-    int64_t wlan_since = 0;
+    int has_wlan = 0, has_bt = 0, has_cdrom = 0, waits = 0;
+    int64_t wlan_since = 0, t0 = now_ms();
 
     if (wlan_out)
         *wlan_out = NULL;
@@ -1257,6 +1274,17 @@ struct cp_rtl_qnx *cp_rtl_qnx_open(int64_t deadline_ms, int (*cancelled)(void),
         pthread_mutex_unlock(&g_mx);
 
         /* A CD-ROM: its eject is under way (cd_thread, from its insertion); WLAN and Bluetooth come after it. */
+        if (has_cdrom && cd_pending()) {
+            int64_t now = now_ms();
+            if (now - t0 >= CD_OPEN_MAX_MS)
+                break;
+            if (now + CD_AFTER_MS > deadline_ms) {
+                deadline_ms = now + CD_AFTER_MS;
+                if (!waits++)
+                    LOGI(TAG, "still in 0bda:1a2b CD-ROM mode, its eject is to come: the open waits for it, %d s at most",
+                         CD_OPEN_MAX_MS / 1000);
+            }
+        }
         if (has_wlan && has_bt && bt_in.iface == 0)
             break;
         if (has_wlan && !wlan_since)
