@@ -800,8 +800,9 @@ static void clog_media(const char*, int);
 static void iba_audio_ack(void*, unsigned short h) {
     if (!voice_result(0, h, 1) && !prompt_result(0, h, 1) && iba_event(CPL_OP_AUDIO, h, 1)) clog_media("answer, granted", 1);
 }
-static void iba_audio_err(void*, unsigned short h, unsigned char) {
-    if (voice_result(0, h, 0) || prompt_result(0, h, 0)) return;
+static void iba_audio_err(void*, unsigned short h, unsigned char code) {
+    if (voice_result(0, h, 0)) { clog_val("voice: the CIC's error code", code); return; }
+    if (prompt_result(0, h, 0)) return;
     if (!iba_event(CPL_OP_AUDIO, h, 0)) return;
     clog_media("answer, granted", 0);
     g_iba_msg = CPL_MSG_SOURCE_REFUSED;
@@ -1893,7 +1894,9 @@ static int auto_pending() {
  *    hidden or never shown: calls and Siri go on in the background) or playing,
  *    never while it is starting or stopping, never while a media request is in
  *    flight; kept CPL_VOICE_HOLD_MS after the last "wanted"; refused -> retried
- *    CPL_VOICE_TRIES times, CPL_VOICE_RETRY_MS apart, per voice episode.
+ *    CPL_VOICE_TRIES times, CPL_VOICE_RETRY_MS apart, then every CPL_VOICE_SLOW_MS while the phone has the
+ *    mic open: the reason can end meanwhile (seen: the CIC's start, its sound off, its own Bluetooth call). Not for
+ *    sound alone: what is left of a missed call's ringtone would mute the music and play seconds later.
  *  - released when not wanted any more or when the session ended. A display start while
  *    it is held leaves 0x31 intact so active voice audio is not cut off: the picture comes
  *    at once and 0x80 is requested after 0x31 is released (audio_later). Prompts never need
@@ -1904,14 +1907,15 @@ static int auto_pending() {
  *  - the display stopping (MENU, PDC...) during voice keeps 0x31: the stop releases
  *    0x80 as usual, a refusal of that release is taken as released (iba_release_err).
  * A request without an answer by CPL_VOICE_ACK_MS is granted only if 0x31 is in the connection table (or the table
- * cannot be read), else taken back and tried again like a refused one (voice_unanswered); a release without one is
- * taken as released. */
+ * cannot be read), else taken back and tried again like a refused one, but not past CPL_VOICE_TRIES, since each holds
+ * up every other request and a display start for those 5 s (voice_unanswered); a release without one is taken as
+ * released. */
 enum { V_IDLE = 0, V_REQ, V_ON, V_REL, V_MEDIA };
 enum { CONN_VOICE = 0x31, CONN_MIC = 0x2e };
 static const unsigned short kPhoneConns[] = {0x40, 0x45, 0x90, 0x93};
 static struct {
     int st; unsigned handle; long since;   /* request in flight (V_REQ, V_REL, V_MEDIA) */
-    long last_want; int tries; long retry_at;
+    long last_want; int tries, given_up; long retry_at;
     int media_displaced, media_tries; long media_retry_at;
     int begin_wait, logged_want;
     int hsct_mic, hsct_mic_st, hsct_bt;    /* last reported 0x2e / phone_bt snapshot while V_ON */
@@ -1948,16 +1952,20 @@ static void voice_hsct_seen() {
     if (g_v.st == V_ON) voice_hsct_report("changed", 0);
 }
 static void voice_granted() {
-    g_v.st = V_ON; g_v.tries = 0; g_v.media_tries = 0; g_v.media_retry_at = 0; g_voice_note = "";
+    g_v.st = V_ON; g_v.tries = 0; g_v.given_up = 0; g_v.media_tries = 0; g_v.media_retry_at = 0; g_voice_note = "";
     if (media_held()) g_v.media_displaced = 1;
     voice_hsct_report("0x31 granted", 1);
     g_cp_voice_conn(1);
     clog_val("voice: 0x31 granted, media 0x80 displaced", g_v.media_displaced);
 }
-static void voice_refused(long now) {
-    g_v.st = V_IDLE; ++g_v.tries; g_v.retry_at = now + CPL_VOICE_RETRY_MS;
+static void voice_refused(long now, int answered) {
+    g_v.st = V_IDLE; ++g_v.tries;
+    g_v.retry_at = now + (g_v.tries < CPL_VOICE_TRIES ? CPL_VOICE_RETRY_MS : CPL_VOICE_SLOW_MS);
     clog_val("voice: 0x31 refused, attempt", g_v.tries);
-    if (g_v.tries >= CPL_VOICE_TRIES) { g_voice_note = CPL_MSG_NOTE_MIC_REFUSED; clog("voice: 0x31 given up for this voice episode"); }
+    if (g_v.tries < CPL_VOICE_TRIES) return;
+    g_voice_note = CPL_MSG_NOTE_MIC_REFUSED;
+    if (!answered) { g_v.given_up = 1; clog("voice: 0x31 given up for this voice episode"); }
+    else if (g_v.tries == CPL_VOICE_TRIES) clog_val("voice: 0x31 asked for again while the mic is open, every ms", CPL_VOICE_SLOW_MS);
 }
 static void voice_media_failed(long now) {
     g_v.st = V_IDLE; ++g_v.media_tries; g_v.media_retry_at = now + CPL_MEDIA_RETRY_MS;
@@ -1978,7 +1986,7 @@ static void voice_unanswered(long now) {
     unsigned h = iba_handle();
     if (iba_before("take back 0x31"))
         clog_val("voice: 0x31 taken back, rc", ((Connection)iba_a(0x08b9d460UL))(iba_cm(CM_REMOVE), (unsigned short)h, CONN_VOICE));
-    voice_refused(now);
+    voice_refused(now, 0);
 }
 /* Sends one request through the audio connection proxy; 1 if the call accepted it. */
 static int voice_issue(int st, int conn, long now) {
@@ -1998,7 +2006,7 @@ static int voice_result(int release, unsigned h, int ok) {
     if (!voice_in_flight() || h != g_v.handle || release != (g_v.st == V_REL)) return 0;
     if (pthread_self() != g_iba_tid) { g_iba_suspended = 1; return 1; }
     long now = mono_ms();
-    if (g_v.st == V_REQ) { if (ok) voice_granted(); else voice_refused(now); }
+    if (g_v.st == V_REQ) { if (ok) voice_granted(); else voice_refused(now, 1); }
     else if (g_v.st == V_REL) { g_v.st = V_IDLE; clog_val("voice: 0x31 released, ok", ok); }
     else if (ok) {
         g_v.st = V_IDLE; g_v.media_displaced = 0; g_voice_note = ""; clog_media("back after voice", 1);
@@ -2020,23 +2028,29 @@ static int voice_ptt_wanted(long now) {
 /* The executor worker has to keep ticking for the voice code. */
 static int voice_needs_tick() {
     if (!voice_lib()) return 0;
-    if (g_v.st != V_IDLE || g_v.begin_wait) return 1;
+    if (g_v.st != V_IDLE || g_v.begin_wait || g_v.tries) return 1;   /* tries: one more tick to see that nothing is wanted */
     if (voice_session() && (g_cp_voice_wanted() || voice_ptt_wanted(mono_ms()))) return 1;
     return g_v.media_displaced && g_auto_player.phase == AUTO_PLAYING && g_v.media_tries < CPL_MEDIA_TRIES;
+}
+static void voice_episode_over() {
+    g_v.tries = 0; g_v.given_up = 0; g_v.retry_at = 0;
+    if (g_v.media_tries < CPL_MEDIA_TRIES) g_voice_note = "";
 }
 static void voice_tick(void* app, long now) {
     if (!voice_lib()) return;
     int session = voice_session();
-    int phone = session && g_cp_voice_wanted();
+    int phone = session ? g_cp_voice_wanted() : 0;   /* 2: the mic is open, 1: voice audio only */
     int wanted = phone || (session && voice_ptt_wanted(now));
     if (wanted) g_v.last_want = now;
     int say = phone ? 1 : wanted ? 2 : 0;
     if (say != g_v.logged_want) { g_v.logged_want = say; clog_val("voice wanted (1 phone, 2 voice key only)", say); }
+    if (!wanted) voice_episode_over();
     if (voice_in_flight()) {
         if ((unsigned long)(now - g_v.since) <= (unsigned long)CPL_VOICE_ACK_MS) return;
         if (g_v.st == V_REQ) voice_unanswered(now);
         else if (g_v.st == V_REL) { clog("voice: no answer to the 0x31 release, taken as released"); g_v.st = V_IDLE; }
         else { clog("voice: no answer to audio 0x80 again"); voice_media_failed(now); }
+        if (!wanted) voice_episode_over();   /* not counted for the next one */
         return;
     }
     /* Voice before the picture was ever shown: the check registers the listeners. */
@@ -2053,10 +2067,12 @@ static void voice_tick(void* app, long now) {
         return;
     }
     if (g_iba.audio_later && session && !wanted && !g_iba.stopping) { g_iba.audio_later = 0; clog("voice: 0x31 is free -> audio 0x80 for the running display"); }
-    if (!wanted) { g_v.tries = 0; g_v.retry_at = 0; if (g_v.media_tries < CPL_MEDIA_TRIES) g_voice_note = ""; }
+    /* The slow tries: only for the open mic, and not while ent_lost() waits to see whether 0x80 comes back (each
+       request starts that over). */
+    int slow_ok = phone == 2 && !g_v.given_up && !(phase == AUTO_PLAYING && g_ent_gone_ms);
     if (wanted && !g_v.begin_wait && (phase == AUTO_IDLE || phase == AUTO_PLAYING) &&
-        g_v.tries < CPL_VOICE_TRIES && (long)(now - g_v.retry_at) >= 0) {
-        if (!voice_issue(V_REQ, CONN_VOICE, now)) voice_refused(now);
+        (g_v.tries < CPL_VOICE_TRIES || slow_ok) && (long)(now - g_v.retry_at) >= 0) {
+        if (!voice_issue(V_REQ, CONN_VOICE, now)) voice_refused(now, 1);
         return;
     }
     if (!wanted && g_v.media_displaced && phase == AUTO_PLAYING && !g_iba.stopping && media_held() &&

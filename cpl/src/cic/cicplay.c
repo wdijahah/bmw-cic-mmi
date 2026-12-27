@@ -2629,11 +2629,13 @@ void cicplay_screen_visible(int visible)
  * when that fails the display stops with a status. */
 int cicplay_rgb_offered(void) { return g_rgb_offered; }
 
-/* CPPlugin (HMI thread, polled): 1 while the phone has the microphone open or
- * voice audio (Siri, a call, an alert; not a prompt) is queued or playing. The
- * plugin requests audio connection 0x31 while it is 1 and releases it (then
+/* CPPlugin (HMI thread, polled): 2 while the phone has the microphone open, 1
+ * while only voice audio (Siri, a call, an alert; not a prompt) is queued or
+ * playing, up to 10 s after its stream closed if it can't play. The
+ * plugin requests audio connection 0x31 while it is not 0 (refused three times:
+ * only while it is 2) and releases it (then
  * requests C4 again) some seconds after it went to 0. Lock-free. */
-int cicplay_voice_wanted(void) { return voice_busy(); }
+int cicplay_voice_wanted(void) { return voice_mic_is_open() ? 2 : voice_busy(); }
 
 /* CPPlugin (HMI thread, steering-wheel telephone button): CPL_CALL_ACTIVE while
  * stream 100 "telephony" is open, CPL_CALL_RINGING while modesChanged reports
