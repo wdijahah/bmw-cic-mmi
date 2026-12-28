@@ -597,8 +597,8 @@ static void sh_menu_try_deferred() {
         sh_menu_posted = 0;
     }
     /* Fallback when libcicplay / HMI executor is unavailable: B1009+ CHmiIntegrator marshals
-     * cross-thread calls itself; B0909 (0x08a1c9f4) and B1003 (0x08aa2d50) do not. */
-    if (sh_hmi_pu_fn == 0x08a1c9f4UL || sh_hmi_pu_fn == 0x08aa2d50UL) {
+     * cross-thread calls itself; B0909 (0x08a1c9f4) and B1003 (0x08aa2d50, 0x08aa2d6c) do not. */
+    if (sh_hmi_pu_fn == 0x08a1c9f4UL || sh_hmi_pu_fn == 0x08aa2d50UL || sh_hmi_pu_fn == 0x08aa2d6cUL) {
         if (!sh_menu_no_hmi) {
             sh_menu_no_hmi = 1;
             sh_clog("[cpl.menu.no_hmi] deferred HMI menu load skipped: no HMI executor on this build");
@@ -653,6 +653,7 @@ static void capture_hmi_pu() {
         0x08c5b7c4UL, /* B1009-500-1023B */
         0x08d5be30UL, /* B1107-501-1123I */
         0x08aa2d50UL, /* B1003-500-0947B */
+        0x08aa2d6cUL, /* B1003-500-0947D */
         0x08a1c9f4UL, /* B0909-500-0920E */
         0x08d5c614UL, /* B1107-501-1123O */
     };

@@ -767,8 +767,8 @@ static const char* const kIbaNames[] = {"check", "request audio 0x80", "show pic
 static void* iba_off(void* p, unsigned n) { return (char*)p + n; }
 /* The build's object layout (iba_profiles.h): kIbaLayoutStd but where a profile has its own (B0909-500-0920E). The
  * connection master's members (and its listener lists) sit pxy_delta bytes off kIbaLayoutStd's, and COSQNXGFLayerMgr's
- * SetAlpha / GetAlpha / commit lm_slot_delta slots off 14 / 15 / 18: both 0 but for B1003-500-0947B (-8 and -1) and
- * B0909-500-0920E (its own layout, -1). */
+ * SetAlpha / GetAlpha / commit lm_slot_delta slots off 14 / 15 / 18: both 0 but for B1003-500-0947B / 0947D (-8 and -1)
+ * and B0909-500-0920E (its own layout, -1). */
 static const IbaLayout* iba_lay() { return g_iba_profile && g_iba_profile->layout ? g_iba_profile->layout : &kIbaLayoutStd; }
 enum CmMember { CM_BUILD, CM_REMOVE, CM_HSCT, CM_BUILD_ACK, CM_BUILD_ERR, CM_REMOVE_ACK, CM_REMOVE_ERR };
 static unsigned cm_off(CmMember m) {
@@ -1208,6 +1208,7 @@ static CamBuild kCamBuilds[] = {
     /* B1003-500-0947B: commit is COSQNXGFLayerMgr slot 17 there (lm_slot); no TUI service to hook: its TUI page
      * (CAbstractTerminalUI) builds source 9 itself when shown, so counter26 counts only with a hook, as on B1009 */
     {"B1003-500-0947B (Build 51)", 0x08dc6f08UL, 0x08d005bcUL, 0x088a87e8UL, 0x4f222fe6UL, 0x88015041UL, 0x088ad380UL, 0x088a7920UL, 1},
+    {"B1003-500-0947D (Build 53)", 0x08dc6f28UL, 0x08d005e0UL, 0x088a8804UL, 0x4f222fe6UL, 0x88015041UL, 0x088ad39cUL, 0x088a793cUL, 1},   /* as 0947B */
     /* B0909-500-0920E: as 0947B (commit slot 17, no TUI service); its getActiveApp returns the same +60 */
     {"B0909-500-0920E (Build 84)", 0x08d01000UL, 0x08c419f8UL, 0x0882ef50UL, 0x4f222fe6UL, 0x88015041UL, 0x08831124UL, 0x0882e0a8UL, 1},
     {"B1107-501-1123O (Build 38)", 0x092e14f0UL, 0x091e170cUL, 0x08aed568UL, 0x4f222fe6UL, 0x88015041UL, 0x08aef71cUL, 0x08aec6a0UL, 0},
@@ -5379,6 +5380,10 @@ static GpsRawBuild kGpsRawBuilds[] = {
     {"B1003-500-0947B (Build 51)",
      0x08d2d2c4UL, 0x0898ddf8UL, 0x2f962f86UL, 0x2fe62fc6UL,
      0x08d2d89cUL, 0x0898b670UL, 0x2f962f86UL, 0x2fe62fc6UL, 0},
+    /* HmiMain B1003-500-0947D Build 53: 0947B's code, moved */
+    {"B1003-500-0947D (Build 53)",
+     0x08d2d2e8UL, 0x0898de14UL, 0x2f962f86UL, 0x2fe62fc6UL,
+     0x08d2d8c0UL, 0x0898b68cUL, 0x2f962f86UL, 0x2fe62fc6UL, 0},
     /* HmiMain B0909-500-0920E Build 84: the same fields from +0x1b4, m_bValid +0x168 (layout prop_data / prop_valid) */
     {"B0909-500-0920E (Build 84)",
      0x08c6b9b8UL, 0x0890f0a8UL, 0x2f962f86UL, 0x2fe62fc6UL,

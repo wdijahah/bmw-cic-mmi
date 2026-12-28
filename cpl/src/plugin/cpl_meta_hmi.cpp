@@ -132,6 +132,10 @@ const MetaBuild kMetaBuilds[] = {
     {"B1003-500-0947B", 0x08ce08c0UL, 0x08ce024cUL,
      0x087c2820UL, 0x087c306cUL, 2, 0x087b1070UL,
      0, 0, 0, 0, 0, 0, 0, 0, kSig0947BSbSet, kSig0947BCurSource, 0},
+    /* B1003-500-0947D Build 53: 0947B's code, moved */
+    {"B1003-500-0947D", 0x08ce08e4UL, 0x08ce0270UL,
+     0x087c283cUL, 0x087c3088UL, 2, 0x087b108cUL,
+     0, 0, 0, 0, 0, 0, 0, 0, kSig0947BSbSet, kSig0947BCurSource, 0},
 };
 /* First bytes of the functions called, the same in every row without its own (sb_set: by its argument count; a row with
  * sb_args 2 always has its own). */
