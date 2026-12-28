@@ -689,6 +689,11 @@ static void visible_event(int vis) {
     if (cam_page_event(vis, 1)) return;
     if (g_live_disp) {
         if (!vis && (hidden_now || (unsigned long)(mono_ms() - g_live_disp_ms) > 2000UL)) { g_live_user = 0; g_focus_left = 1; screen_visible_sync(); clog("page 410 hidden -> leave CarPlay display"); }
+        /* Opening page 410 while it is up (disp_show) makes HmiMain close it and open it again at once: no leave. Without
+           this the picture was hidden under the open page, black with popups.on, until a key. */
+        else if (vis && g_focus_left && !g_live_user && g_cp_polling && !src_away()) {
+            g_focus_left = 0; g_live_user = 1; screen_visible_sync(); clog("page 410 visible again before the picture was hidden -> stay in CarPlay display");
+        }
         return;
     }
     if (vis && g_focus_left && g_cp_polling) {
@@ -2831,7 +2836,9 @@ static void auto_tick(void* app) {
         if (command == 6 || (command == 1 && (phase == AUTO_STARTING || phase == AUTO_PLAYING))) {}
         else if (command == 5) {
             g_show_pending = 0;
-            if (phase == AUTO_PLAYING && bg_audio_ok() && (g_disp_hidden || disp_hide())) {}
+            /* Back before this ran: the poll thread's show (6) follows. Hiding now would open the page once more. */
+            if (g_live_user && (phase == AUTO_STARTING || phase == AUTO_PLAYING)) clog("user back before the hide ran -> the picture stays");
+            else if (phase == AUTO_PLAYING && bg_audio_ok() && (g_disp_hidden || disp_hide())) {}
             else if (phase == AUTO_STARTING || phase == AUTO_PLAYING) {
                 clog(bg_audio_ok() ? "leave: picture could not be hidden -> stop display" : "leave: no audio source of our own -> stop display");
                 g_v.begin_wait = 0; g_auto_player.stop(b, now);
