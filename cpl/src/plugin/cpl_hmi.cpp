@@ -2187,6 +2187,7 @@ static void svs_wake_tick(long now) {
     if (rc == 1) {
         if (!g_svs.owned) { g_svs.original = snap; g_svs.owned = 1; }
         g_svs.pending = 1; g_svs.sent_at = now;
+        g_svs.downlink_waiting = g_svs.downlink_fallback = 0;   /* 0x31 waits for this wake, however late it comes */
     }
     else if (rc != 0 || g_svs.attempts >= SVS_MAX_ATTEMPTS) {
         g_svs.locked = 1;
