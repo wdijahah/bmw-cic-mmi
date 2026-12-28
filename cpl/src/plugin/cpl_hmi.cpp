@@ -711,6 +711,7 @@ static void visible_event(int vis) {
 #include "tui_key_scan.h"
 #include "cpl_buttons.h"
 #include "hsct_resolve.h"
+#include "../bt/bt_name.h"
 #include "../bt/bt_phones.h"
 extern "C" {
 #include "../common/cpl_name.h"
@@ -6580,8 +6581,13 @@ static char g_ph_mac[18];       /* the phone whose page is open */
 
 #define PHONE_TEXT_MAX (BT_PHONE_NAME + 64)   /* a name and the texts around it */
 static int phone_same(const char* a, const char* b) { while (*a && *a == *b) { ++a; ++b; } return *a == *b; }
+/* What a phone's name may have besides Latin, by the CIC's language (10 is Traditional Chinese, which has no column). */
+static int name_script() {
+    return g_lang == CPL_LANG_ZH || g_svs_cic_lang == 10 ? BT_NAME_CHINESE : g_lang == CPL_LANG_RU ? BT_NAME_CYRILLIC : BT_NAME_LATIN;
+}
 static unsigned put_phone(char* t, unsigned n, const bt_phone& p) {
-    if (p.name[0]) return put_str(t, n, p.name);
+    unsigned k = (unsigned)bt_name_show(p.name, name_script(), t + n, BT_PHONE_NAME);
+    if (k) return n + k;
     n = put_str(t, n, CPL_MSG_PHONE_NONAME);
     t[n++] = p.mac[12]; t[n++] = p.mac[13]; t[n++] = p.mac[15]; t[n++] = p.mac[16];
     return n;
@@ -6694,6 +6700,7 @@ static void pair_show(void* app, int open) {
         }
         return;
     }
+    bt_name_show(name, name_script(), name, sizeof name);
     int fresh = r != g_pair_shown;
     g_pair_shown = r;
     /* the text, an Info label: "Pairing with <name>. Does the iPhone show the code below?"; under it the code on a line

@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "bt_l2cap.h"
+#include "bt_name.h"
 #include "bt_rfcomm.h"
 #include "bt_rtl_fw.h"
 #include "bt_sdp.h"
@@ -424,32 +425,6 @@ static int may_come_locked(struct bt_stack *bt, const uint8_t addr[6])
     if (bt->gate && call_order_locked(bt, idx) > 0)
         return memcmp(addr, bt->bonds[idx[0]].addr, 6) == 0;
     return 1;
-}
-
-/* The phone's UTF-8 name as the CIC's font and our 8-bit texts can show it: accents go, symbols are left out. */
-static void plain_name(const uint8_t *in, size_t len, char out[BT_PHONE_NAME])
-{
-    static const char latin1[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
-    static const char latin_a[] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
-    size_t o = 0;
-    for (size_t i = 0; i < len && in[i] && o + 1 < BT_PHONE_NAME;) {
-        unsigned c = in[i++];
-        int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
-        if (more) {
-            c &= 0x3fu >> more;
-            for (; more > 0 && i < len && (in[i] & 0xc0u) == 0x80u; more--)
-                c = c << 6 | (in[i++] & 0x3fu);
-            c = c == 0xa0 ? ' ' : c >= 0xc0 && c < 0x100 ? (unsigned char)latin1[c - 0xc0]
-                : c >= 0x100 && c < 0x180 ? (unsigned char)latin_a[c - 0x100]
-                : c == 0x2018 || c == 0x2019 ? '\'' : c == 0x2013 || c == 0x2014 ? '-' : 0;
-        }
-        if (c < 0x20 || c > 0x7e || (c == ' ' && (!o || out[o - 1] == ' ')))
-            continue;
-        out[o++] = (char)c;
-    }
-    while (o && out[o - 1] == ' ')
-        o--;
-    out[o] = '\0';
 }
 
 /* ---- HCI command helpers ---- */
@@ -966,7 +941,7 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
         uint8_t p_msb[6];
         char name[BT_PHONE_NAME];
         bd_from_le(p + 1, p_msb);
-        plain_name(p + 7, plen - 7u, name);
+        bt_name_keep(p + 7, plen - 7u, name, sizeof(name));
         pthread_mutex_lock(&bt->lock);
         struct bt_bond *b = bond_find_locked(bt, p_msb);
         if (p[0] == 0 && b && name[0] && strcmp(b->name, name) != 0) {
@@ -976,7 +951,7 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
         if (p[0] == 0 && name[0] && bt->cfm_wait && memcmp(bt->cfm_addr, p_msb, 6) == 0)
             snprintf(bt->cfm_name, sizeof(bt->cfm_name), "%s", name);
         pthread_mutex_unlock(&bt->lock);
-        LOGI(TAG, "the phone's name: status=0x%02x, %u characters", (unsigned)p[0], (unsigned)strlen(name));
+        LOGI(TAG, "the phone's name: status=0x%02x, %u bytes", (unsigned)p[0], (unsigned)strlen(name));
     } else if (code == HCI_EVT_CMD_STATUS && plen >= 4) {
         uint8_t st = p[0];
         uint16_t op = le16(p + 2);
