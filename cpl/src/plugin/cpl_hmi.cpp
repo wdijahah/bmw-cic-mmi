@@ -2044,10 +2044,12 @@ static int svs_same_owner(const SvsSnapshot& snap) {
     return snap.sam == g_svs.original.sam && snap.csvs == g_svs.original.csvs &&
            snap.mmi == g_svs.original.mmi;
 }
+/* Not g_iba.stopping: it stays set after a display stop until the next display start. The phase tells a stop still
+ * under way. */
 static int svs_audio_idle() {
     static const unsigned short ids[] = { CONN_MIC, CONN_VOICE, 0x58, 0x40, 0x45, 0x90, 0x93 };
     return g_iba.ready && !g_iba_suspended && g_v.st == V_IDLE &&
-           !g_iba.pending() && !prompt_in_flight() && !g_iba.stopping &&
+           !g_iba.pending() && !prompt_in_flight() &&
            (g_auto_player.phase == AUTO_IDLE || g_auto_player.phase == AUTO_PLAYING) &&
            hsct_has(ids, sizeof ids / sizeof ids[0], 0) == 0;
 }
