@@ -5670,7 +5670,7 @@ static void gps_install(void* self) {
             g_gps_hooked_ms = mono_ms();
             g_gps_b = b; g_pos_slot = pslot; *pslot = (unsigned long)&pos_hook; /* one aligned store */
             clog("gps pos hook installed (CPxyNavigation::CPos_Position)");
-            g_pos_asn = cic_asn_program(CIC_PROGRAM_DIR);
+            g_pos_asn = cic_asn_env() || cic_asn_program(CIC_PROGRAM_DIR);
             if (g_pos_asn) pos_ask(g_gps_hooked_ms);
         } else if (g_logs) {
             char t[160]; unsigned n = put_str(t, 0, "gps pos hook: check failed: vt=");
