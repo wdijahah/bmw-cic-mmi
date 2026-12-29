@@ -107,9 +107,15 @@ The music is turned down to the car's navigation prompt volume. Turn the volume 
 
 ### Why is CarPlay gone from the menu?
 
-CarPlay switches itself off when the CIC keeps failing to start with it: after two starts in which the CIC's menu
-crashed, or five that ended within a minute. The CIC then runs without CarPlay. Install it again to turn it back on;
-`CPLINSTALL.TXT` then says `GUARD_RESET`. If it happens again, open an issue with the `CPLOGS/` folder from the stick.
+CarPlay leaves itself out when the CIC keeps failing to start with it:
+
+- After five starts in a row that ended within a minute, the CIC starts once without CarPlay. That also happens when it
+  was only on for a moment each time, for example when you opened the car a few times. Restart the CIC (hold the volume
+  knob until it restarts) and CarPlay is back.
+- After two starts in which the CIC's menu crashed, CarPlay stays off. Install it again to turn it back on;
+  `CPLINSTALL.TXT` then says `GUARD_RESET`.
+
+If it happens again, open an issue with the `CPLOGS/` folder from the stick.
 
 ## Other
 
