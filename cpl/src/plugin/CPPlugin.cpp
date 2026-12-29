@@ -643,6 +643,7 @@ static void capture_hmi_pu() {
         0x08d67328UL, /* B1203-490-1135A (9278067A, China) */
         0x08d67decUL, /* B1203-490-1143A (E89 China) */
         0x08d5bc28UL, /* B1107-501-1123C (F-series Japan) */
+        0x08d68210UL, /* B1203-490-1203A (F-series China) */
         0x08d68464UL, /* B1203-490-1215A (F-series China) */
         0x08d5514cUL, /* L5 B1107-501-1121A (Rolls-Royce) */
         0x08d61e90UL, /* L5 B1203-490-1207A (Rolls-Royce China) */

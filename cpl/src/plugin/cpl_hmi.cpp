@@ -1193,6 +1193,7 @@ static CamBuild kCamBuilds[] = {
     {"B1203-490-1135A (9278067A, China)", 0x092f2634UL, 0x091f1e0cUL, 0x08af81e0UL, 0x4f222fe6UL, 0x88015041UL, 0x08afa394UL, 0x08af7318UL, 0},
     {"B1203-490-1143A (E89 China)", 0x092f3f84UL, 0x091f3750UL, 0x08af8ca4UL, 0x4f222fe6UL, 0x88015041UL, 0x08afae58UL, 0x08af7ddcUL, 0},
     {"B1107-501-1123C (F-series Japan)", 0x092e0668UL, 0x091e0894UL, 0x08aeccd0UL, 0x4f222fe6UL, 0x88015041UL, 0x08aeee84UL, 0x08aebe08UL, 0},
+    {"B1203-490-1203A (F-series China)", 0x092f472cUL, 0x091f3ec4UL, 0x08af90c8UL, 0x4f222fe6UL, 0x88015041UL, 0x08afb27cUL, 0x08af8200UL, 0},
     {"B1203-490-1215A (F-series China)", 0x092f5b34UL, 0x091f4ffcUL, 0x08af931cUL, 0x4f222fe6UL, 0x88015041UL, 0x08afb4d0UL, 0x08af8454UL, 0},
     {"L5 B1107-501-1121A (Rolls-Royce)", 0x092ddbc8UL, 0x091ddee0UL, 0x08ae61f4UL, 0x4f222fe6UL, 0x88015041UL, 0x08ae83a8UL, 0x08ae532cUL, 0},
     {"L5 B1203-490-1207A (Rolls-Royce China)", 0x092f28e4UL, 0x091f2164UL, 0x08af2d48UL, 0x4f222fe6UL, 0x88015041UL, 0x08af4efcUL, 0x08af1e80UL, 0},
@@ -5215,6 +5216,7 @@ static const TuiVideoBuild kTuiVideoBuilds[] = {
     {"B1203-490-1135A (9278067A, China)", 0x091f4560UL, 34, 0x089e73c0UL, 0xff775bb0UL, 0x089e73d0UL, 0x2f962f86UL},
     {"B1203-490-1143A (E89 China)", 0x091f5ea4UL, 34, 0x089e7d94UL, 0xff774c40UL, 0x089e7da4UL, 0x2f962f86UL},
     {"B1107-501-1123C (F-series Japan)", 0x091e2fe8UL, 34, 0x089dc7fcUL, 0xff77cce0UL, 0x089dc80cUL, 0x2f962f86UL},
+    {"B1203-490-1203A (F-series China)", 0x091f6618UL, 34, 0x089e81b8UL, 0xff7748f0UL, 0x089e81c8UL, 0x2f962f86UL},
     {"B1203-490-1215A (F-series China)", 0x091f7750UL, 34, 0x089e82a8UL, 0xff7735d8UL, 0x089e82b8UL, 0x2f962f86UL},
     {"L5 B1107-501-1121A (Rolls-Royce)", 0x091e0634UL, 34, 0x089db9d8UL, 0xff77e8e0UL, 0x089db9e8UL, 0x2f962f86UL},
     {"L5 B1203-490-1207A (Rolls-Royce China)", 0x091f48b8UL, 34, 0x089e7af0UL, 0xff775ff8UL, 0x089e7b00UL, 0x2f962f86UL},
@@ -5318,6 +5320,11 @@ static GpsRawBuild kGpsRawBuilds[] = {
      0x09218af4UL, 0x08c142d0UL, 0x2f962f86UL, 0x2fe62fc6UL,
      0x092190ccUL, 0x08c119a4UL, 0x2f962f86UL, 0x2fe62fc6UL,
      0x08c10a8cUL},
+    /* HmiMain B1203-490-1203A Build 100 (F-series China): handlers equal 1123S's but for literals */
+    {"B1203-490-1203A (F-series China)",
+     0x0922c380UL, 0x08c206c8UL, 0x2f962f86UL, 0x2fe62fc6UL,
+     0x0922c958UL, 0x08c1dd9cUL, 0x2f962f86UL, 0x2fe62fc6UL,
+     0x08c1ce84UL},
     /* HmiMain SWFL 00000496 (B1203-490-1215A Build 105, F-series China): handlers equal 9283417A's but for literals */
     {"B1203-490-1215A (F-series China)",
      0x0922d4b8UL, 0x08c2091cUL, 0x2f962f86UL, 0x2fe62fc6UL,
