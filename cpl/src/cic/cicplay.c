@@ -1789,16 +1789,21 @@ static int location_queue(const struct cpl_location *loc, int from_hmi)
 #define NAV_SILENT_MS 3000     /* the navigation gives a moving car's position more often than this */
 #define NAV_HDOP_X10 50        /* a fix worse than this says nothing about the navigation's position */
 #define NAV_SPEED_CM_S 500     /* nor one whose speed is this far off: a receiver that holds its last fix in a tunnel */
+#define NAV_COURSE_LINES 10    /* both headings in the log, this often in a session and this far apart */
+#define NAV_COURSE_MS 30000
 
 struct gps_tick {
     long long read_ms, repeat_ms;
     long long silent_in_ms;    /* the navigation's last position, when the car drove on without a new one */
     int seen, time_logged, position_logged;
+    long long course_ms;       /* the last line with both headings, and how many there were */
+    int courses;
     uint32_t stamp;
 };
 
 /* A fresh record beside the navigation's last position (in, of in_ms). */
-static void nav_learn(const struct cpl_location *in, long long in_ms, const struct ndr_gps *g, long long now)
+static void nav_learn(struct gps_tick *t, const struct cpl_location *in, long long in_ms, const struct ndr_gps *g,
+                      long long now)
 {
     int standing = in->speed_cm_s < LOC_SLOW_CM_S && g->speed_cm_s < LOC_SLOW_CM_S;
     int metres = 0;
@@ -1806,6 +1811,14 @@ static void nav_learn(const struct cpl_location *in, long long in_ms, const stru
     if (g->hdop_x10 > NAV_HDOP_X10 || abs(in->speed_cm_s - g->speed_cm_s) > NAV_SPEED_CM_S ||
         (!standing && now - in_ms > NAV_PAIR_MS))
         return;
+    /* the navigation's heading has not been checked on an Asian CIC yet: a few pairs for the log */
+    if ((in->flags & CPL_LOC_HAS_COURSE) && g->speed_cm_s >= NAV_SPEED_CM_S && t->courses < NAV_COURSE_LINES &&
+        (!t->courses || now - t->course_ms >= NAV_COURSE_MS)) {
+        t->courses++;
+        t->course_ms = now;
+        LOGI(TAG, "[cicplay.gps.nav_course] heading: the car's navigation %d, the GPS receiver %d degrees",
+             in->course_cdeg / 100, g->course_cdeg / 100);
+    }
     pthread_mutex_lock(&g_inq_lock);
     if (g->fix == 3) {
         g_nav_alt_have = 1;
@@ -1876,7 +1889,7 @@ static void gps_tick(struct gps_tick *t, long long now)
              g.utc.month, g.utc.day, timed ? "taken" : "not usable");
     }
     if (align) {
-        nav_learn(&loc, in_ms, &g, now);
+        nav_learn(t, &loc, in_ms, &g, now);
         if (now - in_ms >= NAV_SILENT_MS && g.speed_cm_s >= LOC_SLOW_CM_S)
             t->silent_in_ms = in_ms;
         pthread_mutex_lock(&g_inq_lock);
