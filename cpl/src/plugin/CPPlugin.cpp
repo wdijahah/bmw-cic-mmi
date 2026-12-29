@@ -152,6 +152,7 @@ enum {
 #endif
 #include "ptt_stock.h"
 #include "cpl_auto_mark.h"
+#include "cpl_start_guard.h"
 
 /* ---------------- minimal shim helpers (NOR flash) ---------------- */
 static unsigned int sh_put_int(char* buf, unsigned int pos, int v) {
@@ -191,6 +192,43 @@ static int sh_clog(const char* s) {
 static void sh_clog_val(const char* tag, int value) {
     if (!sh_logs) return;
     char b[112]; unsigned n = sh_put_str(b, 0, tag); n = sh_put_str(b, n, "="); n = sh_put_int(b, n, value); b[n] = 0; sh_clog(b);
+}
+
+/* ---------------- start guard (cpl_start_guard.h) ---------------- */
+/* Judged once per create, as soon as the HDD is there: at cpl_create, or else before the first thing that uses the HDD
+ * (the menu, libcicplay, auxsrc, the auto-open thread): everything of CarPlay's but the shim is on the HDD. */
+enum { SH_GUARD_NOT_JUDGED, SH_GUARD_RUNNING, SH_GUARD_GOOD, SH_GUARD_OFF };
+static volatile int sh_guard_state = SH_GUARD_NOT_JUDGED;
+static long sh_guard_ms = 0;
+static unsigned long sh_guard_mtx[16];
+static int sh_guard_mtx_ready = 0;
+
+/* 1: CarPlay stays off, at this start or until it is installed again. Any thread. */
+static int sh_guard_off() {
+    if (sh_guard_state != SH_GUARD_NOT_JUDGED) return sh_guard_state == SH_GUARD_OFF;
+    if (sh_guard_mtx_ready) pthread_mutex_lock(sh_guard_mtx);
+    if (sh_guard_state == SH_GUARD_NOT_JUDGED && sh_file_exists(CPL_DIR)) {
+        start_mark m;
+        int go = start_guard_begin(&m);
+        sh_guard_ms = sh_mono_ms();
+        if (m.crashes) sh_clog_val("[cpl.guard.crashes] start guard: starts HmiMain crashed in", (int)m.crashes);
+        if (m.cut) sh_clog_val("[cpl.guard.cut] start guard: starts cut short", (int)m.cut);
+        if (go == START_SKIP) sh_clog("[cpl.guard.skip] start guard: this start goes without CarPlay, the next one has it again");
+        if (go == START_STOP) sh_clog("[cpl.guard.off] start guard: CarPlay stays off until it is installed again");
+        sh_guard_state = go == START_GO ? SH_GUARD_RUNNING : SH_GUARD_OFF;
+    }
+    if (sh_guard_mtx_ready) pthread_mutex_unlock(sh_guard_mtx);
+    return sh_guard_state == SH_GUARD_OFF;
+}
+/* This start was good: the counts start anew. */
+static void sh_guard_good() {
+    if (sh_guard_state != SH_GUARD_RUNNING) return;
+    sh_guard_state = SH_GUARD_GOOD;
+    unlink(CPL_START_RUN);
+}
+/* Every few seconds, from lang_thread. */
+static void sh_guard_tick() {
+    if (!sh_guard_off() && sh_mono_ms() - sh_guard_ms >= CPL_START_OK_MS) sh_guard_good();
 }
 
 /* ---------------- UI & PluginApp bridge ---------------- */
@@ -424,6 +462,7 @@ static void sh_status_pre(void* app) {
 typedef const cpl_hmi_ops* (*HmiBindFn)(const cpl_hmi_host*);
 
 static int load_hmi(void* app) {
+    if (sh_guard_off()) return 0;
     if (sh_lib_ready) pthread_mutex_lock(sh_lib_mtx);
     int ok = sh_hmi != 0;
     if (!ok) {
@@ -524,7 +563,7 @@ static int sh_menu_mtx_ready = 0;
 static int sh_menu_load(bmw::PluginApp* app) {
     if (!app || sh_menu_loaded || g_ao_quit) return sh_menu_loaded;
     if (!sh_logs && sh_file_exists(CPL_LOGS_ON)) sh_logs = 1;
-    if (!sh_file_exists(CPL_XML)) return 0;
+    if (!sh_file_exists(CPL_XML) || sh_guard_off()) return 0;
     if (sh_menu_mtx_ready) pthread_mutex_lock(sh_menu_mtx);
     int already = sh_menu_loaded || !sh_app || g_ao_quit;
     if (!already && sh_native_vt) *reinterpret_cast<unsigned long**>(app) = sh_native_vt;
@@ -557,7 +596,7 @@ static bool sh_plugin_start(bmw::PluginApp*) {
 
 static bool sh_plugin_activate(bmw::PluginApp* app) {
     sh_hmi_ready = 1;
-    if (!sh_menu_load(app) && sh_logs) sh_clog("[cpl.menu.wait_hdd] XML not ready at HMI start, waiting for HDD");
+    if (!sh_menu_load(app) && sh_logs && !sh_guard_off()) sh_clog("[cpl.menu.wait_hdd] XML not ready at HMI start, waiting for HDD");
     return true;
 }
 
@@ -859,6 +898,8 @@ static void sh_lang_sync(void* app) {
 }
 static void* lang_thread(void*) {
     while (!g_ao_quit) {
+        sh_guard_tick();
+        if (sh_guard_off()) return 0;   /* the HDD came after create: no menu to keep in the CIC's language */
         sh_lang_sync(sh_app);
         sleep(sh_cic_lang ? 5 : 1);
     }
@@ -932,6 +973,7 @@ static bool onPageParcel(void* obj, const bmw::Parcel&) { sh_page_open(obj); ret
 
 /* ---------------- RHMI buttons & location ---------------- */
 static bool onConnect(void* obj, const bmw::Parcel&) {
+    sh_guard_good();   /* someone is using the menu: the CIC has started */
     sh_language_request(obj);
     if (load_hmi(obj)) sh_hmi->on_connect(obj);
     return true;
@@ -1082,7 +1124,7 @@ static int ptt_stock_write() {
 /* ---------------- early-boot nosvs.on + auto-open thread ---------------- */
 /* Runs at ~9-10 s after boot (before the auto-open thread's wait and well before iSpeech starts). */
 static void nosvs_apply() {
-    if (!sh_file_exists(CPL_NOSVS_ON)) return;
+    if (!sh_file_exists(CPL_NOSVS_ON) || sh_guard_off()) return;
     if (!sh_file_exists(CPL_AUXSRC)) { sh_clog("nosvs.on: auxsrc not on the CIC"); return; }
     int pid = spawnl(P_NOWAIT, CPL_AUXSRC, CPL_AUXSRC, "nosvs", (char*)0);
     if (pid <= 0) { sh_clog_val("nosvs.on: auxsrc nosvs spawn failed, pid", pid); return; }
@@ -1207,6 +1249,7 @@ static int sh_auto_crash() {
 }
 
 static void* ao_thread(void*) {
+    if (sh_guard_off()) return 0;
     sh_auto_crash();   /* first: early_request() asks for nothing while the marker is there */
     int early = early_request();   /* asks nothing (logged) while Auto-open is off */
     int ptt_ok = ptt_stock_write();
@@ -1220,12 +1263,13 @@ static void* ao_thread(void*) {
         early_usb_seen();
         if (!ptt_ok) ptt_ok = ptt_stock_write();           /* /mnt/hbdebug not there yet */
     }
-    if (g_ao_quit || !sh_app) return 0;
+    if (g_ao_quit || !sh_app || sh_guard_off()) return 0;
     /* Again, should the HDD not have been there at create: with Connect pressed already the loop below is skipped, and
        ao_loop only looks whether the marker is there. */
     sh_auto_crash();
     int lib_failed = 0;
     while (!g_ao_quit && sh_app && (!sh_menu_loaded || !sh_hmi)) {
+        if (sh_guard_off()) return 0;   /* the HDD came only now */
         if (!sh_menu_loaded) {
             sh_menu_try_deferred();
             if (!sh_menu_loaded) { sleep(1); continue; }
@@ -1259,6 +1303,19 @@ extern "C" void* cpl_create(bmw::IDispatcher& dispatcher, const char* name,
     if (!app) return 0;
     sh_logs = sh_file_exists(CPL_LOGS_ON);
     if (sh_logs) mkdir(CPL_LOGDIR, 0755);   /* not there before the first Connect: the lines below would be lost */
+    sh_guard_mtx_ready = (pthread_mutex_init(sh_guard_mtx, 0) == 0);
+    sh_guard_state = SH_GUARD_NOT_JUDGED;
+    if (sh_guard_off()) {
+        /* No handler, hook or thread, and no menu: sh_vt_install keeps HmiMain from reading CPPlugin.xml, sh_menu_load
+         * refuses to. HmiMain has a plugin whose start is deferred, as on a CIC whose HDD never comes up; not 0, which
+         * not every HmiMain build is known to take. */
+        unlink(CPL_ROUTE_LOCK);
+        sh_menu_mtx_ready = 0;
+        sh_menu_loaded = 0;
+        sh_native_vt = 0;
+        sh_vt_install(app);
+        return app;
+    }
     sh_add(app, ACTION_CONNECT, &onConnect);
     sh_add(app, ACTION_DISCONNECT, &onDisconnect);
     for (int i = 0; i < ACTION_SET_COUNT; ++i) {
@@ -1296,7 +1353,7 @@ extern "C" void* cpl_create(bmw::IDispatcher& dispatcher, const char* name,
     sh_app = app;
     capture_hmi_pu();
     g_ao_quit = 0;
-    sh_spawn(&lang_thread);
+    if (sh_spawn(&lang_thread) != 0) sh_guard_good();   /* nobody else would take the mark away */
     sh_spawn(&ao_thread);     /* runs nosvs_apply(), then sleeps CPL_AUTO_DELAY_S */
     return app;
 }
@@ -1304,6 +1361,7 @@ extern "C" void* cpl_create(bmw::IDispatcher& dispatcher, const char* name,
 extern "C" void cpl_destroy(void* app) {
     if (!app) return;
     g_ao_quit = 1;
+    sh_guard_good();   /* HmiMain ends in order */
     if (sh_menu_mtx_ready) pthread_mutex_lock(sh_menu_mtx);
     sh_app = 0;
     if (sh_native_vt) *reinterpret_cast<unsigned long**>(app) = sh_native_vt;

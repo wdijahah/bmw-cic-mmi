@@ -158,6 +158,20 @@ cpl_icons() {
     fi
 }
 
+# The start guard (src/plugin/cpl_start_guard.h): a finished install starts its counts anew and turns CarPlay back on if
+# it had switched itself off. The CIC then has to restart, also when no file changed.
+cpl_guard_reset() {
+    rm -f "$CDIR/start.run" "$CDIR/start.run.new"
+    [ -f "$CDIR/start.off" ] || return 0
+    rm -f "$CDIR/start.off"
+    if [ -f "$CDIR/start.off" ]; then
+        echo "GUARD_RESET_FAILED $CDIR/start.off (CarPlay stays off)"
+    else
+        echo "GUARD_RESET (CarPlay had switched itself off after failed starts)"
+        CHANGED=1
+    fi
+}
+
 cpl_install() {
     CPAY="$USB/CPL"
     CDIR=/mnt/hbdebug/cpl
@@ -284,6 +298,7 @@ cpl_install() {
         rm -f "$ALT/CPL/CPPlugin.xml"
         inst "$CPAY/CPPlugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644
     done
+    cpl_guard_reset
     ls -l "$CTARGET" "$CDIR"
     return 0
 }
