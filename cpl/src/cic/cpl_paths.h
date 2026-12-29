@@ -38,6 +38,10 @@
 #define CPL_AUXSRC CPL_DIR "/auxsrc"
 #define CPL_AUXSRC_STATE "/dev/shmem/cpl.auxsrc"
 #define CPL_NOSVS_ON CPL_DIR "/nosvs.on"
+/* Spawns of auxsrc nosvs, one a second, before the plugin gives up: one failed
+ * while the CIC started (pid -1 at 9.8 s) and auxsrc dec2 ran 13 s later. 12
+ * fit into the shorter of the auto-open thread's waits. */
+#define CPL_NOSVS_SPAWN_TRIES 12
 /* Experimental opt-in switch (off by default): patch apnnav in RAM for the
  * current boot so CarPlay navigation prompts on 0x58 are accepted on Asian
  * CICs. */
@@ -243,6 +247,9 @@
 #define CPL_LIVE CPL_DIR "/cicaalive"
 #define CPL_DSPLOAD CPL_DIR "/dspload"
 #define CPL_DSP_IMG CPL_DIR "/dvd_dm642_cpl.bin"
+/* The H.264 decoder blob dspload puts into CPL_DSP_IMG ("patch") and checks it against ("on", "force"); installed by
+ * the stick (h264blob*.bin for the car's DSP image). dspload includes this file for it. */
+#define CPL_DSP_BLOB CPL_DIR "/h264blob.bin"
 #define CPL_LIVE_STOP "/dev/shmem/cpl.live.stop"
 /* cicaalive's exit status when the DSP is stuck (a stream buffer never given back, or stream 0x20 still held by an
  * earlier session): only a DSP reboot frees it, so the next session reboots the DSP (dsp_patch_ensure). The same

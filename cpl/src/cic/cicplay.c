@@ -202,7 +202,9 @@ static int g_gop_over;      /* past the cap since the last IDR */
 static pthread_mutex_t g_video_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_audio_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile int g_route_req = 0;       /* plugin: 1 = the CIC's video route is ours */
-static int g_route_on = 0;                 /* worker: what was last applied */
+static volatile unsigned g_route_gen = 0;  /* incremented on every route change (under g_wake_lock) */
+static volatile int g_route_on = 0;        /* worker: what was last applied */
+static unsigned g_route_seen = 0;          /* worker: last g_route_gen applied */
 /* Plugin (HMI thread): 1 while CarPlay's picture is (or is wanted) on screen, 0 while hidden
  * (background audio, another source, CIC pages over CarPlay). Default 1 so an older plugin or
  * standalone build keeps streaming as before. */
@@ -350,6 +352,18 @@ static void media_open_mirror_audio(struct session *s)
 
 static void media_close(struct session *s)
 {
+    struct video *v;
+    struct audio *a;
+
+    /* Close video first so DM642/clock teardown does not wait behind DRA300 audio playout. */
+    pthread_mutex_lock(&g_video_lock);
+    v = s->video;
+    s->video = NULL;
+    pthread_mutex_unlock(&g_video_lock);
+    video_close(v);
+
+    /* Detach s->audio under g_audio_lock and run audio_stop() unlocked so voice/prompt
+     * callbacks on g_audio_lock are not starved during DRA300 playout/teardown. */
     pthread_mutex_lock(&g_audio_lock);
     for (int i = 0; i < AUDIO_SLOTS; i++) {
         audio_stream_close(s->audio_streams[i]);
@@ -357,22 +371,33 @@ static void media_close(struct session *s)
     }
     audio_stream_close(s->mirror_audio);
     s->mirror_audio = NULL;
-    audio_stop(s->audio);
+    a = s->audio;
     s->audio = NULL;
     pthread_mutex_unlock(&g_audio_lock);
-
-    pthread_mutex_lock(&g_video_lock);
-    video_close(s->video);
-    s->video = NULL;
-    pthread_mutex_unlock(&g_video_lock);
+    audio_stop(a);
 }
 
 /* Worker thread: applies the plugin's route request. */
+static void wake_init(void);
 static void media_apply(struct session *s)
 {
-    int want = g_route_req;
-    if (want == g_route_on)
+    int want;
+    unsigned gen;
+    pthread_once(&g_wake_once, wake_init);
+    pthread_mutex_lock(&g_wake_lock);
+    want = g_route_req;
+    gen = g_route_gen;
+    pthread_mutex_unlock(&g_wake_lock);
+    if (want == g_route_on && gen == g_route_seen)
         return;
+    if (want && g_route_on) {
+        /* Rapid 1 -> 0 -> 1 toggle between worker ticks: tear down cleanly before reopening. */
+        LOGI(TAG, "video route toggled off and back on: reopening DSP output");
+        g_route_on = 0;
+        media_close(s);
+        cicplay_l1_release("video route toggled");
+    }
+    g_route_seen = gen;
     g_route_on = want;
     /* FACBMIC is opened at the first picture and kept open until the session
      * ends (voice_stop), route or not: a call or Siri with the picture hidden
@@ -1432,7 +1457,30 @@ struct recall_state {
     char last[18];   /* the phone CarPlay ran with last ("": not known) */
     int came_was, mirror_was, off_was;
     int due;         /* a call is wanted once nothing stands in its way */
+    int relinks;     /* links dropped to call it again since CarPlay last ran (call_back) */
 };
+
+/* Links dropped by call_back until CarPlay comes: each is followed by a new join, so by cp_ctrl's question about
+ * 23 s later; after these the phone is left as it is until Connect. */
+#define RECALL_RELINK_MAX 2
+
+/* Calls the phone over Bluetooth. If it still holds its Bluetooth link with iAP2 done and no CarPlay (after a CIC restart
+ * in the middle of a session the iPhone keeps its links, takes the CarPlay start and does nothing with it), that link
+ * and its Wi-Fi association are dropped first and it is called again, as Disconnect and Connect do by hand. */
+static void call_back(struct cp_wireless *w, struct recall_state *r, int force)
+{
+    if (force || r->relinks < RECALL_RELINK_MAX) {
+        int rc = cp_wireless_relink(w, r->last, force);
+        if (rc == 0)
+            r->relinks++;
+        if (rc != -2)
+            return;
+    } else {
+        LOGI(TAG, "its link was dropped %d times without CarPlay: not again until CarPlay runs or Connect is pressed",
+             r->relinks);
+    }
+    (void)cp_wireless_recall(w, r->last, force);
+}
 
 static void recall_tick(struct cp_wireless *w, const char *owner, struct recall_state *r)
 {
@@ -1454,7 +1502,7 @@ static void recall_tick(struct cp_wireless *w, const char *owner, struct recall_
         }
     }
     if (came)
-        r->due = 0;
+        r->due = r->relinks = 0;
     r->came_was = came;
     r->mirror_was = mirror;
     if (off != r->off_was) {
@@ -1465,10 +1513,10 @@ static void recall_tick(struct cp_wireless *w, const char *owner, struct recall_
         g_recall_now = 0;
         r->due = 0;
         if (!came)
-            (void)cp_wireless_recall(w, r->last, 1);
+            call_back(w, r, 1);
     } else if (r->due && !off && !mirror) {
         r->due = 0;
-        (void)cp_wireless_recall(w, r->last, 0);
+        call_back(w, r, 0);
     }
 }
 
@@ -1789,16 +1837,21 @@ static int location_queue(const struct cpl_location *loc, int from_hmi)
 #define NAV_SILENT_MS 3000     /* the navigation gives a moving car's position more often than this */
 #define NAV_HDOP_X10 50        /* a fix worse than this says nothing about the navigation's position */
 #define NAV_SPEED_CM_S 500     /* nor one whose speed is this far off: a receiver that holds its last fix in a tunnel */
+#define NAV_COURSE_LINES 10    /* both headings in the log, this often in a session and this far apart */
+#define NAV_COURSE_MS 30000
 
 struct gps_tick {
     long long read_ms, repeat_ms;
     long long silent_in_ms;    /* the navigation's last position, when the car drove on without a new one */
     int seen, time_logged, position_logged;
+    long long course_ms;       /* the last line with both headings, and how many there were */
+    int courses;
     uint32_t stamp;
 };
 
 /* A fresh record beside the navigation's last position (in, of in_ms). */
-static void nav_learn(const struct cpl_location *in, long long in_ms, const struct ndr_gps *g, long long now)
+static void nav_learn(struct gps_tick *t, const struct cpl_location *in, long long in_ms, const struct ndr_gps *g,
+                      long long now)
 {
     int standing = in->speed_cm_s < LOC_SLOW_CM_S && g->speed_cm_s < LOC_SLOW_CM_S;
     int metres = 0;
@@ -1806,6 +1859,14 @@ static void nav_learn(const struct cpl_location *in, long long in_ms, const stru
     if (g->hdop_x10 > NAV_HDOP_X10 || abs(in->speed_cm_s - g->speed_cm_s) > NAV_SPEED_CM_S ||
         (!standing && now - in_ms > NAV_PAIR_MS))
         return;
+    /* the navigation's heading has not been checked on an Asian CIC yet: a few pairs for the log */
+    if ((in->flags & CPL_LOC_HAS_COURSE) && g->speed_cm_s >= NAV_SPEED_CM_S && t->courses < NAV_COURSE_LINES &&
+        (!t->courses || now - t->course_ms >= NAV_COURSE_MS)) {
+        t->courses++;
+        t->course_ms = now;
+        LOGI(TAG, "[cicplay.gps.nav_course] heading: the car's navigation %d, the GPS receiver %d degrees",
+             in->course_cdeg / 100, g->course_cdeg / 100);
+    }
     pthread_mutex_lock(&g_inq_lock);
     if (g->fix == 3) {
         g_nav_alt_have = 1;
@@ -1876,7 +1937,7 @@ static void gps_tick(struct gps_tick *t, long long now)
              g.utc.month, g.utc.day, timed ? "taken" : "not usable");
     }
     if (align) {
-        nav_learn(&loc, in_ms, &g, now);
+        nav_learn(t, &loc, in_ms, &g, now);
         if (now - in_ms >= NAV_SILENT_MS && g.speed_cm_s >= LOC_SLOW_CM_S)
             t->silent_in_ms = in_ms;
         pthread_mutex_lock(&g_inq_lock);
@@ -2032,7 +2093,10 @@ static void *worker(void *arg)
         goto out;
     }
     mkdir(CPL_STATE_DIR, 0700);
+    pthread_mutex_lock(&g_wake_lock);
     g_route_on = 0;
+    g_route_seen = g_route_gen;
+    pthread_mutex_unlock(&g_wake_lock);
     video_dsp_set_key_frame_request(on_key_frame_request, NULL);
 
     struct airplay_config ac;
@@ -2575,10 +2639,12 @@ int cicplay_start(void)
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 512 * 1024);
     if (pthread_create(&t, &a, worker, NULL) != 0) {
+        pthread_attr_destroy(&a);
         g_busy = 0;
         snprintf(g_status, sizeof(g_status), "error creating thread");
         return -1;
     }
+    pthread_attr_destroy(&a);
     return 0;
 }
 
@@ -2605,8 +2671,16 @@ int cicplay_video_ready(void)
  * or closes the media backends within 200 ms. */
 int cicplay_video_route(int on)
 {
-    g_route_req = on != 0;
-    wake_worker();
+    int want = on != 0;
+    pthread_once(&g_wake_once, wake_init);
+    pthread_mutex_lock(&g_wake_lock);
+    if (want != g_route_req) {
+        g_route_req = want;
+        g_route_gen++;
+    }
+    g_wake = 1;
+    pthread_cond_signal(&g_wake_cond);
+    pthread_mutex_unlock(&g_wake_lock);
     return 0;
 }
 
