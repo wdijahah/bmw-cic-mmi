@@ -31,6 +31,12 @@
 #define AP_STREAM_BUFFERED_AUDIO AIRPLAY_STREAM_MAIN_BUFFERED_AUDIO
 #define AP_STREAM_DATA 130
 
+/* Main Screen's holder as the phone last said it in modesChanged (its "entity" for resourceID 1). UNKNOWN from
+ * our Take until the phone answers it: a stream it sets up in that time is not yet taken as the phone's own. */
+#define AP_SCREEN_OWNER_UNKNOWN 0
+#define AP_SCREEN_OWNER_PHONE 1     /* entity 1: the controller (the iPhone) */
+#define AP_SCREEN_OWNER_ACCESSORY 2 /* entity 2: the accessory (us) */
+
 struct ap_session;
 struct ap_ntp;
 struct ap_screen;
@@ -75,6 +81,8 @@ struct airplay_server {
     pthread_t accept_thread;
     atomic_bool stopping;
 
+    /* session_state(): whose state counts and telling it are one step. Taken before lock. */
+    pthread_mutex_t state_lock;
     /* Guards the session table, the active session and the input state below.
      * Held while an input report is written so a session cannot vanish under
      * the caller. */
@@ -159,6 +167,8 @@ struct ap_session {
     struct ap_screen *alt_screen; /* instrument cluster */
     atomic_bool screen_open;      /* main screen stream currently open */
     atomic_bool screen_taken;     /* accessory took Main Screen via changeModes */
+    atomic_bool screen_asked;     /* our last changeModes for Main Screen was a Take */
+    atomic_int screen_owner;      /* AP_SCREEN_OWNER_*: Main Screen's holder in the phone's last modesChanged */
     struct ap_audio *audio[AP_MAX_AUDIO];
     struct ap_buffered *buffered; /* stream 103; control thread only */
     bool main_buffered;           /* "mainBuffered" enabled in the session SETUP */
