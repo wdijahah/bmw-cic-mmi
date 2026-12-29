@@ -430,14 +430,27 @@ static int apnnav_patch_region(unsigned char *ro_va, size_t sz,
     return AX_WRITE;
   }
 
-  /* Readback verification through ro_va/page_va. */
+  /* Readback verification through ro_va/page_va. One can still read the old
+   * bytes although the write is in RAM (seen on 1123L: the next run found it
+   * patched). Giving up on region 0 leaves region 1 for the next session, so
+   * page_va is invalidated and read again a few times first. */
   for (i = 0; i < reg->n_edits; ++i) {
     const ax_apnnav_edit *ed = &reg->edits[i];
     volatile const unsigned char *ro_p = page_va + (ed->off - reg->page_off);
     unsigned char rb[AX_APNNAV_EDIT_MAX];
+    int again = 0;
     u32 k;
-    for (k = 0; k < ed->len; ++k)
-      rb[k] = ro_p[k];
+    for (;;) {
+      for (k = 0; k < ed->len; ++k)
+        rb[k] = ro_p[k];
+      if (memcmp(rb, ed->patch, ed->len) == 0 || again == 5)
+        break;
+      ++again;
+      pause_ms(NULL, 20);
+      msync(page_va, reg->map_len, MS_INVALIDATE | MS_INVALIDATE_ICACHE);
+    }
+    if (again)
+      say(0, "apnnav: page_va read again: idx, times", (u32)idx, (u32)again);
     if (memcmp(rb, ed->patch, ed->len) != 0) {
       say(0, "apnnav: page_va readback mismatch: idx, va", (u32)idx, ed->va);
       munmap(wr_va, reg->map_len);
