@@ -92,6 +92,14 @@
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */
+/* The start guard (plugin/cpl_start_guard.h): the mark of a CIC start under way, with the counts of failed ones, and
+ * CarPlay switched off after too many. An install removes both. */
+#define CPL_START_RUN CPL_DIR "/start.run"
+#define CPL_START_RUN_NEW CPL_DIR "/start.run.new"
+#define CPL_START_OFF CPL_DIR "/start.off"
+#define CPL_START_OK_MS 60000 /* HmiMain has run this long with CarPlay: a good start */
+#define CPL_START_CRASHES 2   /* starts that ended in an HmiMain crash, since the last good one -> off */
+#define CPL_START_CUTS 5      /* starts cut short without a crash dump, since the last good one -> off */
 #define CPL_AUTO_DELAY_S                                                       \
   20 /* watcher armed at the earliest this long after plugin create */
 #define CPL_IO_USB                                                             \
