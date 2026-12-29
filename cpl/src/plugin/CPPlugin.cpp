@@ -203,7 +203,7 @@ static long sh_guard_ms = 0;
 static unsigned long sh_guard_mtx[16];
 static int sh_guard_mtx_ready = 0;
 
-/* 1: CarPlay stays off. Any thread. */
+/* 1: CarPlay stays off, at this start or until it is installed again. Any thread. */
 static int sh_guard_off() {
     if (sh_guard_state != SH_GUARD_NOT_JUDGED) return sh_guard_state == SH_GUARD_OFF;
     if (sh_guard_mtx_ready) pthread_mutex_lock(sh_guard_mtx);
@@ -213,8 +213,9 @@ static int sh_guard_off() {
         sh_guard_ms = sh_mono_ms();
         if (m.crashes) sh_clog_val("[cpl.guard.crashes] start guard: starts HmiMain crashed in", (int)m.crashes);
         if (m.cut) sh_clog_val("[cpl.guard.cut] start guard: starts cut short", (int)m.cut);
-        if (!go) sh_clog("[cpl.guard.off] start guard: CarPlay stays off until it is installed again");
-        sh_guard_state = go ? SH_GUARD_RUNNING : SH_GUARD_OFF;
+        if (go == START_SKIP) sh_clog("[cpl.guard.skip] start guard: this start goes without CarPlay, the next one has it again");
+        if (go == START_STOP) sh_clog("[cpl.guard.off] start guard: CarPlay stays off until it is installed again");
+        sh_guard_state = go == START_GO ? SH_GUARD_RUNNING : SH_GUARD_OFF;
     }
     if (sh_guard_mtx_ready) pthread_mutex_unlock(sh_guard_mtx);
     return sh_guard_state == SH_GUARD_OFF;
