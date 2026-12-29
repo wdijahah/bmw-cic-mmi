@@ -427,6 +427,7 @@ static volatile int g_bye = 0;            /* Disconnect pressed since the last C
 /* Background audio (MENU keeps the sound). See "background audio" below. */
 static int g_cam = 0;                         /* camera guard: a camera / PDC view has the screen, nothing of ours is shown */
 static volatile int g_disp_hidden = 0;    /* HMI thread: picture hidden, route, 0x80 and cicaalive kept */
+static volatile unsigned g_ui_left = 0;   /* HMI thread: +2 each time the phone's exit icon took the display off, bit 0: stopped, not hidden */
 static volatile int g_disp_closed = 0;    /* HMI thread -> poll thread: the player ended (any reason) */
 /* The user left CarPlay for another audio source: the stock RADIO key on the CarPlay page, or another source picked
  * while the picture was hidden. For CPL_SRC_AWAY_MS after it, page 410 shown again or a focus gain is HmiMain's own
@@ -2765,10 +2766,11 @@ static void handle_phone_request_ui(void* app, NativeBackend& b, long now) {
         clog("phone requestUI ignored (CarPlay not on screen)");
         return;
     }
-    int phase = g_auto_player.phase;
+    int phase = g_auto_player.phase, stopped = 0;
     g_show_pending = 0;
     if (phase == AUTO_PLAYING && bg_audio_ok() && (g_disp_hidden || disp_hide())) {}
     else if (phase == AUTO_STARTING || phase == AUTO_PLAYING) {
+        stopped = 1;
         clog(bg_audio_ok() ? "phone requestUI: picture could not be hidden -> stop display"
                            : "phone requestUI: no audio source of our own -> stop display");
         g_v.begin_wait = 0; g_auto_player.stop(b, now);
@@ -2781,6 +2783,7 @@ static void handle_phone_request_ui(void* app, NativeBackend& b, long now) {
         clog("phone requestUI -> CarPlay main page (CIC Home unavailable)");
         cam_event(app, EVENT_MAIN);
     }
+    g_ui_left = ((g_ui_left & ~1u) + 2) | stopped;   /* last: g_live_user is 0 by now */
 }
 static void pos_ask_tick();
 static void auto_tick(void* app) {
@@ -3359,6 +3362,7 @@ static void* cp_poll_thread(void*) {
     void* app = g_app;
     char st[96];
     int live_req = 0, dsp_ok = 0, hidden_req = 0, aux_wait_said = 0, prep_posted = 0;
+    unsigned ui_left = g_ui_left;
     long pic_ms = 0;
     clog("=== CarPlay session ===");
     g_aux = 0;
@@ -3381,7 +3385,14 @@ static void* cp_poll_thread(void*) {
         pair_poll();
         aux_ensure();
         status_show(app, snap(g_cp_status(), st, sizeof st));
+        unsigned left = g_ui_left;   /* before g_live_user, which the HMI thread clears first */
         int want = g_live_user;
+        /* The phone's exit icon took the display off and the user is back within this second: nothing here saw the
+           leave, so the picture would stay away under the open page. */
+        if (left != ui_left) {
+            ui_left = left;
+            if (want && live_req) { if (left & 1) live_req = 0; else hidden_req = 1; }
+        }
         /* The player ended by itself while the user was away (another source picked,
            the sink taken, an error): nothing is requested any more. */
         if (g_disp_closed) {
