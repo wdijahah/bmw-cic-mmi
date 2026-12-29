@@ -15,6 +15,7 @@
   - [Why does the phone charge but wired CarPlay never start?](#why-does-the-phone-charge-but-wired-carplay-never-start)
   - [Why is there no microphone in Siri or calls?](#why-is-there-no-microphone-in-siri-or-calls)
   - [Why does the music stop while navigation speaks?](#why-does-the-music-stop-while-navigation-speaks)
+  - [Why is CarPlay gone from the menu?](#why-is-carplay-gone-from-the-menu)
 - [Other](#other)
   - [Can I use Android Auto and CarPlay on the same CIC?](#can-i-use-android-auto-and-carplay-on-the-same-cic)
   - [What do I put in an issue?](#what-do-i-put-in-an-issue)
@@ -103,6 +104,12 @@ Open an issue with `CPLINSTALL.TXT` from the stick.
 ### Why does the music stop while navigation speaks?
 
 The music is turned down to the car's navigation prompt volume. Turn the volume up while a prompt is playing.
+
+### Why is CarPlay gone from the menu?
+
+CarPlay switches itself off when the CIC keeps failing to start with it: after two starts in which the CIC's menu
+crashed, or five that ended within a minute. The CIC then runs without CarPlay. Install it again to turn it back on;
+`CPLINSTALL.TXT` then says `GUARD_RESET`. If it happens again, open an issue with the `CPLOGS/` folder from the stick.
 
 ## Other
 
