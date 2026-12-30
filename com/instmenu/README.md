@@ -9,6 +9,20 @@ Under the title the menu shows the stick's version and **CIC Supported** when th
 **Coding: REMOTE_HMI not read** (no answer from `codingtool`). Either is the coding, not the build: the whole menu is
 still offered. The menu only reads the coding; code the CIC as the main README says.
 
+The line under the version shows `SVS` and `MIC_OVER_MOST` as `codingtool` reads them, the other two CIC codings in
+the [main README's table](../../README.md#required-cic-coding) (voice and call audio need them). The mark before each
+value says whether it is set right:
+
+- green tick: `aktiv`, as the README asks. For `MIC_OVER_MOST` that holds unless the microphone is wired to the CIC
+  itself, which the menu cannot tell.
+- red cross: `SVS` **not aktiv**. Code it `aktiv`.
+- amber triangle: `MIC_OVER_MOST` **not aktiv (OK if mic wired to CIC)**. That is right only when the microphone is
+  wired to the CIC itself. Otherwise code it `aktiv`.
+- grey `?`: **not read** (no answer from `codingtool`).
+
+The line is left out when `codingtool` answers for neither, and on a build the menu installs nothing on (**CIC
+Unsupported**, **CIC Update Required**). `INSTMENU.TXT` has a `coding:` line for each.
+
 The menu also checks the running HmiMain against the builds CarPlay supports, the way the plugin does (the build
 profiles in `cpl/src/plugin/iba_profiles.h`, their code fingerprints read from HmiMain). On a build that is not
 among them the menu offers only **Extract FS0** (its flash copy is what adding the build takes, see CarPlay's

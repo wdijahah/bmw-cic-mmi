@@ -31,6 +31,13 @@
 #define T_SUPPORT_UPDATE "CIC Update Required" /* the HmiMain build cannot load plugins (no libAppFramework.A.so) */
 /* a supported build before B1107 (older USB host driver), coding REMOTE_HMI aktiv: in place of T_SUPPORT_YES */
 #define T_SUPPORT_RECOMMEND "Update Recommended"
+/* the line under it on a supported build: SVS and MIC_OVER_MOST, each with a mark for right, not right, to check or not
+ * read (instmenu_cic.h im_coding) and its value */
+#define T_CODING_AKTIV "aktiv"
+#define T_CODING_NOT_AKTIV "not aktiv"
+#define T_CODING_NOT_READ "not read"
+/* after MIC_OVER_MOST not aktiv: that is right only with the mic wired to the CIC */
+#define T_CODING_MIC_CHECK "(OK if mic wired to CIC)"
 #define T_INSTALL_BOTH "Install both"
 #define T_UPDATE_BOTH "Update both" /* both plugins are on the CIC */
 #define T_INSTALL_CPL "Install CarPlay"
