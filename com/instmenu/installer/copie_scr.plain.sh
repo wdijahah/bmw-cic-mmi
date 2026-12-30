@@ -114,8 +114,11 @@ logs_copy() {
             L="$USB/CPLOGS/$K"
             break
         done
-        if [ -z "$L" ] || ! mkdir "$L"; then
-            echo "LOGS_NO_DIR (CPLOGS holds 30 folders: copy it off the stick and delete it; CarPlay's logs left on the car)"
+        if [ -z "$L" ]; then
+            echo "LOGS_NO_DIR (all 30 CPLOGS folders are in use: archive them and free one on the stick; CarPlay's logs left on the car)"
+            BAD=1
+        elif ! mkdir "$L"; then
+            echo "LOGS_NO_DIR (cannot create CPLOGS/${L##*/} on the stick; CarPlay's logs left on the car)"
             BAD=1
         else
             echo "LOGS -> CPLOGS/${L##*/}"
