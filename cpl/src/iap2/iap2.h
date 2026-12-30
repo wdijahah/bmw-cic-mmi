@@ -134,6 +134,9 @@ struct iap2_wireless_config {
    * link carries on. 0 = DiPlay's 300000 ms, negative = no limit. The tunnel
    * link has no limit. */
   int control_timeout_ms;
+  /* Non-zero declares InitiateCall, AcceptCall and EndCall (iap2_send_message). Dropped for the rest of the process if
+   * the phone rejects the identification. */
+  int call_control;
 };
 
 /* Wired CarPlay. Everything is copied by iap2_wired_start; the identification
@@ -166,6 +169,7 @@ struct iap2_wired_config {
 
   /* Non-zero declares the location component, as on the tunnel link. */
   int location;
+  int call_control; /* as in struct iap2_wireless_config */
 };
 
 /* All optional. Called on iap2 threads, possibly before iap2_wireless_start
@@ -246,6 +250,10 @@ int iap2_attach_tunnel(struct iap2_client *client, struct cp_stream *tunnel);
  * thread except an iap2 callback. */
 #define IAP2_NMEA_MAX 160
 int iap2_send_location(struct iap2_client *client, const char *nmea);
+
+/* Sends one message on the tunnel link, or the USB link when wired. 0, or -1 if the link is down. Any thread except an
+ * iap2 callback. */
+int iap2_send_message(struct iap2_client *client, uint16_t id, const uint8_t *body, size_t len);
 
 /* Drops the Bluetooth link once the tunnel has taken over. Does not wait;
  * on_closed(IAP2_LINK_BLUETOOTH, IAP2_CLOSE_STOPPED) follows. */

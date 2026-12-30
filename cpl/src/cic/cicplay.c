@@ -68,6 +68,8 @@
 #include "cpl_name.h"
 #include "cpl_oem_icon.h"
 #include "iap2/iap2.h"
+#include "iap2/iap2_messages.h"
+#include "iap2/iap2_wire.h"
 #include "cpl_meta_iap2.h"
 #include "nav_align.h"
 #include "ndr_gps.h"
@@ -1370,6 +1372,8 @@ static void on_iap2_stage(void *user, enum iap2_link link, enum iap2_stage stage
 {
     (void)user;
     LOGI(TAG, "iap2[%d]: %s", (int)link, iap2_stage_name(stage));
+    if (stage == IAP2_STAGE_SUBSCRIBED)
+        cpl_meta_link_ready(link);
     if (stage == IAP2_STAGE_CARPLAY_START_SENT && !g_start_sent_ms)
         g_start_sent_ms = mono_ms();
     if (link == IAP2_LINK_TUNNEL && stage == IAP2_STAGE_SUBSCRIBED) {
@@ -2102,6 +2106,30 @@ static void cpu_log(const struct cpu_mark *a, const struct cpu_mark *b)
     LOGI(TAG, "timing cpu %.1f s: SH4 %s, HmiMain process %s", span / 1e9, idle, proc);
 }
 
+/* cicplay_phone_request, on the worker. Accept and end go as the wheel's telephone button does (HID telephony) while
+ * CarPlay takes input, over iAP2 only when it does not: never both, a second toggle could undo the first. */
+static void call_requests(struct airplay_server *airplay)
+{
+    char number[CICPLAY_PHONE_TEXT];
+    int what = cpl_meta_take_request(number);
+    if (!what)
+        return;
+    if (what != CICPLAY_PHONE_DIAL) {
+        enum airplay_button b = what == CICPLAY_PHONE_ACCEPT ? AIRPLAY_BUTTON_CALL_ACCEPT : AIRPLAY_BUTTON_CALL_END;
+        if (airplay_button(airplay, b, true) == 0) {
+            airplay_button(airplay, b, false);
+            LOGI(TAG, "call request: %s sent over CarPlay", what == CICPLAY_PHONE_ACCEPT ? "accept" : "end");
+            return;
+        }
+    }
+    struct iap2_buf body;
+    iap2_buf_init(&body);
+    uint16_t id = iap2_build_call_request(&body, what, number);
+    int rc = body.failed ? -1 : iap2_send_message(g_iap2, id, body.data, body.len); /* the worker owns g_iap2 */
+    iap2_buf_free(&body);
+    LOGI(TAG, "call request 0x%04x %s", (unsigned)id, rc == 0 ? "sent" : "not sent: no link");
+}
+
 /* ---------------- worker ---------------- */
 int cicplay_stopping(void);
 static void on_usb_restart(int up);
@@ -2428,6 +2456,7 @@ static void *worker(void *arg)
         wc.public_key_hex = airplay_public_key_hex(airplay);
         wc.source_version = airplay_source_version(airplay);
         wc.location = 1;
+        wc.call_control = 1;
         iap2 = iap2_wired_start(usb.carkit, &wc, mfi, &icb, &s);
         if (!iap2) {
             LOGE(TAG, "iAP2 (wired) did not start");
@@ -2511,6 +2540,7 @@ static void *worker(void *arg)
                 wic.public_key_hex = airplay_public_key_hex(airplay);
                 wic.source_version = airplay_source_version(airplay);
                 wic.location = 1;
+                wic.call_control = 1;
                 iap2 = iap2_wireless_start(bt_stream, &wic, mfi, &icb, &s);
                 if (!iap2) {
                     LOGE(TAG, "iap2_wireless_start failed");
@@ -2533,6 +2563,7 @@ static void *worker(void *arg)
             phones_tick(wireless_ctx, phone, &phone_used);
             recall_tick(wireless_ctx, phone, &recall);
         }
+        call_requests(airplay);
         media_apply(&s);
         gps_tick(&gps, mono_ms());
         hidden_screen_tick(airplay, mono_ms());

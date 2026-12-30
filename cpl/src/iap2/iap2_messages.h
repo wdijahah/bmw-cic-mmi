@@ -25,6 +25,9 @@ enum {
     IAP2_MSG_START_COMMUNICATIONS_UPDATES = 0x4157,
     IAP2_MSG_COMMUNICATIONS_UPDATE = 0x4158,
     IAP2_MSG_STOP_COMMUNICATIONS_UPDATES = 0x4159,
+    IAP2_MSG_INITIATE_CALL = 0x415A,
+    IAP2_MSG_ACCEPT_CALL = 0x415B,
+    IAP2_MSG_END_CALL = 0x415C,
 
     IAP2_MSG_CARPLAY_AVAILABILITY = 0x4300,
     IAP2_MSG_CARPLAY_START_SESSION = 0x4301,
@@ -92,6 +95,8 @@ void iap2_build_identification(struct iap2_buf *b, const struct iap2_wireless_co
 /* 0x1D01 IdentificationInformation, wired variant. */
 void iap2_build_identification_wired(struct iap2_buf *b, const struct iap2_wired_config *config,
                                      int with_location);
+/* what: CICPLAY_PHONE_DIAL (to `number`), _ACCEPT or _END (cic/cicplay_phone.h); returns the message id. */
+uint16_t iap2_build_call_request(struct iap2_buf *b, int what, const char *number);
 /* 0xFFFB LocationInformation: parameter 0 is one NMEA sentence. */
 void iap2_build_location(struct iap2_buf *b, const char *nmea);
 /* 0xAA01 AuthenticationCertificate: parameter 0 is the certificate file. */

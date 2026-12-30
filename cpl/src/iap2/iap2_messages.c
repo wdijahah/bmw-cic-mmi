@@ -1,5 +1,7 @@
 #include "iap2_messages.h"
 
+#include "cic/cicplay_phone.h"
+
 #include <string.h>
 
 /* Iap2IdentificationClient.MESSAGES_SENT_BY_ACCESSORY with PowerSourceUpdate
@@ -150,6 +152,28 @@ static void put_identity(struct iap2_buf *b, const struct identity *id, const ui
     iap2_put_string(b, 13, language);
 }
 
+static size_t put_call_ids(uint16_t *sent, size_t count)
+{
+    sent[count++] = IAP2_MSG_INITIATE_CALL;
+    sent[count++] = IAP2_MSG_ACCEPT_CALL;
+    sent[count++] = IAP2_MSG_END_CALL;
+    return count;
+}
+
+/* Ids and parameters as in catplay's iap2.rs. Dialing has worked with a phone; accept and end have not been tried over
+ * iAP2 (they go as the button while CarPlay takes input). */
+uint16_t iap2_build_call_request(struct iap2_buf *b, int what, const char *number)
+{
+    if (what == CICPLAY_PHONE_DIAL) {
+        iap2_put_u8(b, 0, 0); /* Type: Destination */
+        iap2_put_string(b, 1, number);
+        iap2_put_u8(b, 2, 1); /* Service: Telephony */
+        return IAP2_MSG_INITIATE_CALL;
+    }
+    iap2_put_u8(b, 0, 0); /* AcceptCall: accept (holding another); EndCall: end or decline */
+    return what == CICPLAY_PHONE_ACCEPT ? IAP2_MSG_ACCEPT_CALL : IAP2_MSG_END_CALL;
+}
+
 /* The components after the transport ones: location, then route guidance. */
 static void put_components(struct iap2_buf *b, const char *name, int with_location)
 {
@@ -184,7 +208,7 @@ void iap2_build_identification(struct iap2_buf *b, const struct iap2_wireless_co
 
     /* With location, DiPlay inserts its messages after the base lists and
      * before the wireless-only ones. */
-    uint16_t sent[IAP2_WIRELESS_MESSAGES_SENT_COUNT + 1], received[IAP2_WIRELESS_MESSAGES_RECEIVED_COUNT + 2];
+    uint16_t sent[IAP2_WIRELESS_MESSAGES_SENT_COUNT + 4], received[IAP2_WIRELESS_MESSAGES_RECEIVED_COUNT + 2];
     size_t sent_count = 0, received_count = 0;
     for (size_t i = 0; i < IAP2_WIRELESS_MESSAGES_SENT_COUNT; i++) {
         if (with_location && IAP2_WIRELESS_MESSAGES_SENT[i] == IAP2_MSG_ACCESSORY_WIFI_CONFIGURATION)
@@ -198,6 +222,8 @@ void iap2_build_identification(struct iap2_buf *b, const struct iap2_wireless_co
         }
         received[received_count++] = IAP2_WIRELESS_MESSAGES_RECEIVED[i];
     }
+    if (c->call_control)
+        sent_count = put_call_ids(sent, sent_count);
     put_identity(b, &id, sent, sent_count, received, received_count, 0);
 
     /* Parameter names in the two transport groups are DiPlay's catalog names. */
@@ -228,7 +254,7 @@ void iap2_build_identification_wired(struct iap2_buf *b, const struct iap2_wired
                                 c->serial,   c->firmware_version, c->hardware_version,
                                 c->language, c->ea_protocol};
     /* Here the location messages simply go at the end of each list. */
-    uint16_t sent[IAP2_WIRED_MESSAGES_SENT_COUNT + 1], received[IAP2_WIRED_MESSAGES_RECEIVED_COUNT + 2];
+    uint16_t sent[IAP2_WIRED_MESSAGES_SENT_COUNT + 4], received[IAP2_WIRED_MESSAGES_RECEIVED_COUNT + 2];
     size_t sent_count = IAP2_WIRED_MESSAGES_SENT_COUNT;
     size_t received_count = IAP2_WIRED_MESSAGES_RECEIVED_COUNT;
     memcpy(sent, IAP2_WIRED_MESSAGES_SENT, sizeof(IAP2_WIRED_MESSAGES_SENT));
@@ -238,6 +264,8 @@ void iap2_build_identification_wired(struct iap2_buf *b, const struct iap2_wired
         received[received_count++] = IAP2_MSG_START_LOCATION_INFORMATION;
         received[received_count++] = IAP2_MSG_STOP_LOCATION_INFORMATION;
     }
+    if (c->call_control)
+        sent_count = put_call_ids(sent, sent_count);
     put_identity(b, &id, sent, sent_count, received, received_count, 2);
 
     size_t group = iap2_group_begin(b, 16); /* USBHostTransport */

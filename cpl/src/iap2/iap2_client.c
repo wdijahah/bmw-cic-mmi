@@ -43,7 +43,11 @@ struct link_run {
     enum iap2_stage stage; /* guarded by client->lock */
     int location_wanted;   /* phone sent 0xFFFA; guarded by client->lock */
     unsigned periodic_logged; /* bitmask for first-seen periodic rx INFO log */
+    int calls;             /* the call messages are in the identification sent */
 };
+
+/* The phone rejected an identification with the call messages: left out from then on. */
+static volatile int g_calls_rejected;
 
 struct iap2_client {
     int wired;
@@ -187,6 +191,27 @@ static void log_rejection(struct link_run *run, const struct iap2_message *msg)
     LOGE(run->tag, "iap2 rx=0x1d03 identification-rejected parameters:%s", ids[0] ? ids : " none");
 }
 
+static struct outcome send_identification(struct link_run *run, int64_t left)
+{
+    struct iap2_client *c = run->client;
+    struct iap2_buf body;
+    iap2_buf_init(&body);
+    if (c->wired) {
+        struct iap2_wired_config config = c->wired_config;
+        run->calls = config.call_control = g_calls_rejected ? 0 : config.call_control;
+        iap2_build_identification_wired(&body, &config, config.location);
+    } else {
+        struct iap2_wireless_config config = c->config;
+        run->calls = config.call_control = g_calls_rejected ? 0 : config.call_control;
+        iap2_build_identification(&body, &config, config.location && run->link == IAP2_LINK_TUNNEL);
+    }
+    size_t bytes = body.len;
+    struct outcome sent = send_message(run, IAP2_MSG_IDENTIFICATION_INFORMATION, &body, left);
+    if (!sent.done)
+        LOGI(run->tag, "iap2 tx=0x1d01 identification-information bytes=%zu", bytes);
+    return sent;
+}
+
 static struct outcome identify(struct link_run *run)
 {
     struct iap2_client *c = run->client;
@@ -220,30 +245,28 @@ static struct outcome identify(struct link_run *run)
         switch (id) {
         case IAP2_MSG_START_IDENTIFICATION: {
             LOGI(run->tag, "iap2 rx=0x1d00 start-identification");
-            struct iap2_buf body;
-            iap2_buf_init(&body);
-            if (c->wired)
-                iap2_build_identification_wired(&body, &c->wired_config, c->wired_config.location);
-            else
-                iap2_build_identification(&body, &c->config,
-                                          c->config.location && run->link == IAP2_LINK_TUNNEL);
-            size_t bytes = body.len;
             left = deadline - iap2_now_ms();
-            if (left <= 0) {
-                iap2_buf_free(&body);
+            if (left <= 0)
                 return ended(IAP2_CLOSE_TIMED_OUT, "iAP2 identification timed out");
-            }
-            struct outcome sent =
-                send_message(run, IAP2_MSG_IDENTIFICATION_INFORMATION, &body, left);
+            struct outcome sent = send_identification(run, left);
             if (sent.done)
                 return sent;
-            LOGI(run->tag, "iap2 tx=0x1d01 identification-information bytes=%zu", bytes);
             break;
         }
         case IAP2_MSG_IDENTIFICATION_ACCEPTED:
             LOGI(run->tag, "iap2 rx=0x1d02 identification-accepted");
             return CONTINUE;
         case IAP2_MSG_IDENTIFICATION_REJECTED:
+            /* Once more without the call messages; should the phone not take a second one, the next connection goes
+             * without them from the start. */
+            if (run->calls && !g_calls_rejected) {
+                g_calls_rejected = 1;
+                LOGW(run->tag, "iap2 identification rejected with the call messages: sent again without them");
+                struct outcome sent = send_identification(run, left);
+                if (sent.done)
+                    return sent;
+                break;
+            }
             return ended(IAP2_CLOSE_IDENTIFICATION_REJECTED, "iPhone sent IdentificationRejected");
         default:
             /* As DiPlay: anything else at this point is fatal. */
@@ -984,6 +1007,19 @@ int iap2_send_location(struct iap2_client *c, const char *nmea)
             iap2_buf_free(&body);
         }
     }
+    pthread_mutex_unlock(&c->lock);
+    return rc;
+}
+
+int iap2_send_message(struct iap2_client *c, uint16_t id, const uint8_t *body, size_t len)
+{
+    if (!c)
+        return -1;
+    int rc = -1;
+    pthread_mutex_lock(&c->lock);
+    struct link_run *run = c->wired ? c->usb : c->tunnel;
+    if (run)
+        rc = iap2_channel_send(run->channel, id, body, len, 1000);
     pthread_mutex_unlock(&c->lock);
     return rc;
 }
