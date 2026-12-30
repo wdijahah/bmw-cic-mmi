@@ -2819,8 +2819,14 @@ static void display_prep(void* app) {
     clog_val("display prep: firmware check and listeners ok", ok);
     clog_val("display prep: 0x80 listed (1 released now, 0 not, -1 table not readable)", listed);
 }
+/* The poll thread asks for the display start again, after its DSP checks (dsp_gate): Connect in a running session
+ * (do_connect, HMI thread), also after a start that was refused or failed, and a start that waited while the last display
+ * left the DSP stuck (display_begin). */
+static volatile int g_live_again = 0;
 /* HMI thread: a display start. While 0x31 is ours the picture comes first and 0x80 after the release (voice_tick). */
 static void display_begin(NativeBackend& b, long now) {
+    /* This start waited for the last close, and that cicaalive left the DSP stuck: the poll thread reboots it first. */
+    if (dsp_stale()) { g_live_again = 1; clog("display start: the DSP got stuck meanwhile, the poll thread asks again"); return; }
     if (!g_auto_player.begin(b, 0, now)) return;
     if (g_v.st != V_ON) return;
     g_iba.audio_later = 1; clog("display start while 0x31 is in use: picture first, audio 0x80 after it");
@@ -3665,9 +3671,6 @@ static void poll_wait(int starting) {
         if (g_aux) return;
     }
 }
-/* Connect in a running session (do_connect, HMI thread): the poll thread asks for the display start again, after its DSP
- * checks (dsp_gate), also after a start that was refused or failed. */
-static volatile int g_live_again = 0;
 static void* cp_poll_thread(void*) {
     void* app = g_app;
     char st[96];
