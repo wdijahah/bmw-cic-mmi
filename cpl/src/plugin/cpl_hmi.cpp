@@ -2083,6 +2083,17 @@ static int auto_busy_control() {
     if (!g_auto_ready) return 0;
     pthread_mutex_lock(g_auto_mtx); int v = g_auto_worker; pthread_mutex_unlock(g_auto_mtx); return v;
 }
+/* Busy for a new session: not while the worker only ticks for the speech language (JOB_SVS). Putting it back can wait for
+ * a whole call of BMW's own, and a new session takes it over (SvsLanguage::tick). */
+static int auto_busy_connect() {
+    if (!g_auto_ready) return 0;
+    pthread_mutex_lock(g_auto_mtx);
+    int p = g_auto_phase_seen;
+    int v = g_auto_worker && (g_auto_need_tick || g_auto_command || g_auto_abort || g_auto_shutdown || (g_hmi_jobs & ~JOB_SVS) ||
+                              p == AUTO_STARTING || p == AUTO_PLAYING || p == AUTO_STOPPING);
+    pthread_mutex_unlock(g_auto_mtx);
+    return v;
+}
 static void auto_publish(const char* s) {
     pthread_mutex_lock(g_auto_mtx);
     int changed = !str_eq(g_auto_text, s);
@@ -3868,7 +3879,7 @@ static int do_connect(void* app, int automatic) {
     /* Connect pressed while the automatic one waits for this thread: it goes on with the session ao_trigger started, unless
        Disconnect or its own end came first. */
     int ahead = g_ao_ahead && !g_bye && g_cp_busy && g_cp_busy();
-    if (auto_busy_control() && !automatic && !ahead) {
+    if (auto_busy_connect() && !automatic && !ahead) {
         /* (an automatic Connect runs inside the worker's own tick, so the worker is busy then) */
         ui(app, MODEL_STATUS, CPL_MSG_CLOSING_WAIT);
         return 0;
@@ -6510,7 +6521,7 @@ static void ao_ahead() {
 }
 static int g_clamp_off_said = 0;   /* "no automatic start with Clamp R off" said since Clamp R was last seen not off */
 static void ao_trigger() {
-    if (g_cp_polling || auto_busy_control()) return;
+    if (g_cp_polling || auto_busy_connect()) return;
     /* The car's ignition is off (the CIC woken by the doors, or left on after switching off): no automatic start, it would
        only be cut off by the CIC's own power-off. Clamp R on starts it (CPL_CLAMP_DRIVE). */
     if (clamp_off_now()) {

@@ -160,6 +160,8 @@ struct SvsLanguage {
         ++asks; sent_at = since = now;
         int rc = b.set(snap, SVS_LANG_EN_US);
         b.log("svs: no speech language, en_US asked for, rc (1 sent)", rc);
+        /* The audio was in use till now (a display start, a prompt): 0x31's wait counts from the first request. */
+        if (asks == 1 && holding) { holding = 1; hold_at = now; }
         if (rc == 1) { pending = 1; if (!owned) { owned = 1; own = snap; } }
     }
     /* No session: 0 again if en_US is ours. */
