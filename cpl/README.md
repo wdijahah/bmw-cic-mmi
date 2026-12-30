@@ -191,8 +191,9 @@ fills the whole screen. The CIC's split screen closes while CarPlay is shown and
 To turn it on, tick **CIC messages** in CarPlay's [Settings](#settings-on-the-cic-settings-button), or put an empty file
 `popups.on` in `CPLSET/` on the stick before installing.
 
-Where the plugin cannot take the CIC's own side panels away (an untried HmiMain build), the switch does nothing: CarPlay
-runs as without it, and `plugin.log` says `no popups over CarPlay`.
+Where the plugin cannot take the CIC's own side panels away (an untried HmiMain build), and on HmiMain B0909-500-0920E,
+where CarPlay was black with it, the switch does nothing: CarPlay runs as without it, and `plugin.log` says
+`no popups over CarPlay`.
 
 ## Languages
 

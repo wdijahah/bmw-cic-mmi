@@ -5235,7 +5235,7 @@ static void src_back_job() {
  * In full screen HmiMain hands MENU to the page too, so it does what buttons.txt says.
  * B1103 has the class with one virtual less before all of these: every entry is one word lower (fs_lookup). B1009 and
  * older do not have it, so nothing is hooked: on 1019C and 0947B the page's background paints with the base class's
- * method anyway (0920E's was not looked at). */
+ * method anyway. On 0920E CarPlay was black with it in a car (#405), so there popups.on does nothing (fs_lookup). */
 enum { FS_PAGE = 410, TUI_PROP_FULLSCREEN = 13, FS_SIZE_SLOT = 25, FS_BMP_ALPHA = 9, FS_TOP2 = 61 };
 enum { FS_LAYOUT, FS_FREE, FS_LOAD, FS_ALPHA, FS_PAINT, FS_SLOTS };
 /* [0] the primary part, [1] the second base's; from the vtable symbol (offset-to-top and typeinfo first) */
@@ -5368,7 +5368,11 @@ static void fs_lookup() {
     unsigned long* tui = (unsigned long*)dlsym(self, "_ZTV24CPeerL6ToolTUIBackground");
     unsigned long* base = (unsigned long*)dlsym(self, "_ZTV21CPeerL6ToolBackground");
     unsigned long* bmp = (unsigned long*)dlsym(self, "_ZTV10CGfxBitmap");
-    if (!tui) { g_fs.no_panels = 1; clog("popups.on: no TUI background class in this HmiMain (B1009 and older): no side panels to hide"); return; }
+    if (!tui) {
+        const IbaProfile* pr = iba_profile_select();
+        if (pr && str_eq(pr->name, "B0909-500-0920E (Build 84)")) { clog("popups.on: CarPlay is black with it on HmiMain B0909-500-0920E: no popups over CarPlay"); return; }
+        g_fs.no_panels = 1; clog("popups.on: no TUI background class in this HmiMain (B1009 and older): no side panels to hide"); return;
+    }
     if (bmp && tui_code_ptr(bmp[2 + FS_BMP_ALPHA])) g_fs.bmp_vptr = (unsigned long)(bmp + 2);   /* objects point 8 in */
     else clog("popups.on: CGfxBitmap's vtable not found: pictures not made transparent");
     int ok = base != 0;
