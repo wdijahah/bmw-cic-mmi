@@ -367,6 +367,12 @@
  * LHD, 1 RHD; missing or anything else = 0. Set from the stick
  * (CPLSET/drive.txt), read by libcicplay at each Connect. */
 #define CPL_DRIVE_TXT CPL_DIR "/drive.txt"
+/* The 5 GHz channel of the dongle's Wi-Fi, 36 or 149; missing or anything else = 36. Some phones do not see 36 (seen: an
+ * iPhone in Indonesia, #419). Only these two: the 40 MHz channel is always made with the one above. Set from the stick
+ * (CPLSET/wifichannel.txt), read by libcicplay at each wireless Connect. */
+#define CPL_WIFI_CHANNEL_TXT CPL_DIR "/wifichannel.txt"
+#define CPL_WIFI_CHANNEL_DEFAULT 36
+#define CPL_WIFI_CHANNEL_HIGH 149
 /* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; the phone is paused
  * meanwhile and plays again if the car comes back on. No file: 5. Set by the install menu's Config (Disconnect delay)
  * and from the stick (CPLSET/offdelay.txt), read at each Connect. */

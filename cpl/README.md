@@ -95,6 +95,11 @@ Wireless CarPlay needs a USB Wi-Fi + Bluetooth dongle with the Realtek **RTL8821
 T2UB Nano. Other RTL8821CU Wi-Fi + Bluetooth dongles should work but are untested. Dongles with other Realtek chips
 (RTL8811CU, RTL8812BU, RTL8188 and so on) are not supported.
 
+The dongle's Wi-Fi is on channel 36 (5 GHz). Some phones do not see that channel (seen so far with an iPhone in
+Indonesia): it pairs over Bluetooth, then stays at "Connecting", and the dongle's Wi-Fi is not in the iPhone's list
+while the CIC connects. Then put a file `wifichannel.txt` with `149` in `CPLSET/` on the stick and install again (`36`
+changes it back). Only use a channel that is allowed where you drive.
+
 ## Button remapping (`CPLSET/buttons.txt`)
 
 See [`CPLSET/buttons.txt`](stick/CPLSET/buttons.txt) on the USB stick. Defaults:
@@ -170,6 +175,7 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `name.txt` | the car's name as the iPhone shows it, and for wireless the dongle's Wi-Fi and Bluetooth name: the first line, 1 to 31 printable ASCII characters. The stick has `BMW` | `BMW CIC` |
 | `maxfps.txt` | the most pictures per second the iPhone may send, 5 to 60. The stick has `25`; a lower number takes load off the CIC | `10` |
 | `offdelay.txt` | the seconds from the car switched off to CarPlay's disconnect, 0 to 30, rounded down to a step of 5 | `5` |
+| `wifichannel.txt` | the channel of the wireless dongle's Wi-Fi, `36` or `149`. Only needed if the iPhone does not see the dongle's Wi-Fi, see [Wireless](#wireless) | `36` |
 | `logs.on` | **Logging**, see [Settings](#settings-on-the-cic-settings-button). The stick has one. Past 4 MB a log becomes `<name>.old`, in place of the one before, and a new one begins | off |
 | `autostart.off` | **Auto-open** off, see [Settings](#settings-on-the-cic-settings-button). A stick without it turns Auto-open on | Auto-open on |
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
@@ -178,10 +184,10 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt` and `autostart.off` are not copied at all | (stays on the stick) |
 
 The install menu's **Config** also sets Auto-open, `drive.txt`, `offdelay.txt` and `apnnav.on`, on the CIC and on the
-stick ([install menu](../com/instmenu/README.md)). `name.txt`, `drive.txt`, `maxfps.txt`, `offdelay.txt` and
-`buttons.txt` are read at each Connect. A value the code does not take (outside its range, or a name with other
-characters) counts as no file on the CIC; the installer copies it anyway. `dark.txt` ([Dark mode](#dark-mode)) is set on
-the CIC only; the installer never touches it.
+stick ([install menu](../com/instmenu/README.md)). `name.txt`, `drive.txt`, `maxfps.txt`, `offdelay.txt`,
+`wifichannel.txt` and `buttons.txt` are read at each Connect. A value the code does not take (outside its range, or a
+name with other characters) counts as no file on the CIC; the installer copies it anyway. `dark.txt` ([Dark
+mode](#dark-mode)) is set on the CIC only; the installer never touches it.
 
 ## CIC messages over CarPlay
 

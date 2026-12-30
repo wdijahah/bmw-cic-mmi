@@ -12,6 +12,7 @@
 - [CarPlay](#carplay)
   - [Where do I get the CarPlay MFi files?](#where-do-i-get-the-carplay-mfi-files)
   - [Which Wi-Fi adapter do I need for wireless?](#which-wi-fi-adapter-do-i-need-for-wireless)
+  - [Why does wireless stay at "Connecting" after pairing?](#why-does-wireless-stay-at-connecting-after-pairing)
   - [Why does the phone charge but wired CarPlay never start?](#why-does-the-phone-charge-but-wired-carplay-never-start)
   - [Why is there no microphone in Siri or calls?](#why-is-there-no-microphone-in-siri-or-calls)
   - [Why does the music stop while navigation speaks?](#why-does-the-music-stop-while-navigation-speaks)
@@ -89,6 +90,13 @@ on obtaining them.
 
 One with the Realtek **RTL8821CU** chip, such as the TP-Link Archer T2UB Nano. Other chips, including newer Wi-Fi 6
 ones such as the RTL8851BU in the TP-Link Archer TX10UB Nano, do not work: Connect shows "Wi-Fi dongle failed".
+
+### Why does wireless stay at "Connecting" after pairing?
+
+The iPhone shows "Connecting" when it has paired but does not get onto the dongle's Wi-Fi. While the CIC connects, look
+in the iPhone's Settings > Wi-Fi for the dongle's network (`BMW`, or the name in `CPLSET/name.txt`). If it is not there,
+first check that Wi-Fi is on and airplane mode is off. Some iPhones do not see the channel it uses: put a file
+`wifichannel.txt` with `149` in `CPLSET/` on the stick and install again. See [Wireless](cpl/README.md#wireless).
 
 ### Why does the phone charge but wired CarPlay never start?
 

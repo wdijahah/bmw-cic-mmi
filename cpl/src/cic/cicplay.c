@@ -251,6 +251,22 @@ static const char *car_name(void)
     return name;
 }
 
+/* The channel of the dongle's Wi-Fi, read again at each wireless Connect. */
+static uint8_t wifi_channel(void)
+{
+    FILE *f = fopen(CPL_WIFI_CHANNEL_TXT, "r");
+    int v = CPL_WIFI_CHANNEL_DEFAULT;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1 || (v != CPL_WIFI_CHANNEL_DEFAULT && v != CPL_WIFI_CHANNEL_HIGH)) {
+            LOGW(TAG, CPL_WIFI_CHANNEL_TXT " ignored: want %d or %d", CPL_WIFI_CHANNEL_DEFAULT, CPL_WIFI_CHANNEL_HIGH);
+            v = CPL_WIFI_CHANNEL_DEFAULT;
+        }
+        fclose(f);
+    }
+    LOGI(TAG, "wireless channel %d%s", v, f ? " (" CPL_WIFI_CHANNEL_TXT ")" : "");
+    return (uint8_t)v;
+}
+
 /* ---------------- logging ---------------- */
 /* Called with cp_log's lock held: the line only goes into the buffer of the log's writer thread
  * (file_writer.h), never to the disk from here, so periodic slow flash/HDD writes (tens to
@@ -2359,7 +2375,7 @@ static void *worker(void *arg)
         wlcfg.name = car_name();
         wlcfg.fw_dir = CPL_FW_DIR;
         wlcfg.state_dir = CPL_STATE_DIR;
-        wlcfg.channel = 36;
+        wlcfg.channel = wifi_channel();
         wlcfg.bw_mhz = 40;
         wlcfg.airplay_port = airplay_port(airplay);
         wlcfg.device_id = airplay_device_id(airplay);
