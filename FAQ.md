@@ -96,6 +96,10 @@ Almost always the cable. Use a real data cable, preferably a short USB 2.0 one, 
 and give the "Trust This Computer" prompt a minute or two. If the log says `CarPlay mode request failed` on every try,
 check the iOS version first: see [Which iPhones work?](#which-iphones-work).
 
+If the cable is fine, reset the iPhone's network settings: Settings > General > Transfer or Reset iPhone > Reset > Reset
+Network Settings. That fixed it on two iPhones that never opened their USB network link (#167). The iPhone forgets its
+saved Wi-Fi networks, so have the passwords ready.
+
 ### Why is there no microphone in Siri or calls?
 
 Open an issue with `CPLINSTALL.TXT` from the stick.
