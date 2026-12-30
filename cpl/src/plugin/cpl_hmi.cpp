@@ -10,6 +10,7 @@
  * pure C runtime dependencies (libusbdi, libm, libc only). */
 #include "cpl_messages.h"
 #include "cpl_i18n.h"
+#include "cpl_credits.h"
 #include "cpl_meta_hmi.h"
 #include "cpl_meta.h"      /* the phone's Now Playing (Clamp R's pause): outside the anonymous namespace */
 #include "asn_program.h"
@@ -155,7 +156,8 @@ enum {
     MODEL_PAIR_TEXT = 653 /* an Info label: wraps */, MODEL_PAIR_CODE = 654, MODEL_PAIR_YES = 656, MODEL_PAIR_NO = 657,
     MODEL_ADD_TEXT = 661 /* an Info label: wraps */, MODEL_ADD_NEXT = 662,
     EVENT_OPEN_CP = 402, EVENT_MAIN = 406, EVENT_PHONES = 634, EVENT_PHONE = 635, EVENT_PHONE_DEL = 642,
-    EVENT_PAIR = 658, EVENT_ADD = 664
+    EVENT_PAIR = 658, EVENT_ADD = 664,
+    MODEL_CREDITS_ROW = 770 /* 770..782 */, EVENT_CREDITS = 532
 };
 #else
 extern "C" void cicplay_night(int);   /* the test's, in place of libcicplay's */
@@ -7286,8 +7288,14 @@ static void pair_answer(void* app, int yes) {
     if (ok && yes) host_trigger(app, EVENT_MAIN);
     else add_open(app, ADD_AGAIN);
 }
+/* ---- "Credits" page (CPPlugin.xml 530..532, page 90, 770..782): the names of cpl_credits.h, a label a row. ---- */
+static void credits_open(void* app) {
+    for (int i = 0; i < CPL_CREDITS_ROWS; ++i) ui(app, MODEL_CREDITS_ROW + i, kCplCreditRows[i]);
+    host_trigger(app, EVENT_CREDITS);
+}
 static void hmi_on_phones(void* app, int what) {
     if (!app) return;
+    if (what == CPL_CREDITS_OPEN) { credits_open(app); return; }
     if (what == CPL_PAIR_SHOW) { pair_show(app, 0); return; }
     if (what == CPL_PAIR_YES || what == CPL_PAIR_NO) { pair_answer(app, what == CPL_PAIR_YES); return; }
     if (what == CPL_ADD_SHOW) { add_show(app); return; }

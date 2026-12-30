@@ -46,21 +46,22 @@ static inline int cpl_lang_from_textdb(int n, int zip) {
     return n;
 }
 
-/* Group 1, in CPPlugin.so (NOR flash, so no pointers: one string) and in libcicplay.so: the four button labels
+/* Group 1, in CPPlugin.so (NOR flash, so no pointers: one string) and in libcicplay.so: the five button labels
  * and the status line while there is nothing to say. A line per language (en first, then de fr it es nl pt pl ru zh-Hans),
  * CPL_WORDS words on each, in CPL_W_* order, separated by '|'. */
-enum { CPL_W_BTN_CONNECT, CPL_W_BTN_DISCONNECT, CPL_W_BTN_SETTINGS, CPL_W_BTN_PHONES, CPL_W_IDLE, CPL_WORDS };
+enum { CPL_W_BTN_CONNECT, CPL_W_BTN_DISCONNECT, CPL_W_BTN_SETTINGS, CPL_W_BTN_PHONES, CPL_W_BTN_CREDITS, CPL_W_IDLE, CPL_WORDS };
 static const char kCplWords[] =
-    CPL_MSG_BTN_CONNECT "|" CPL_MSG_BTN_DISCONNECT "|" CPL_MSG_BTN_SETTINGS "|" CPL_MSG_BTN_PHONES "|" CPL_MSG_IDLE "\n"   /* en */
-    "Verbinden|Trennen|Einstellungen|Telefone|Wartet\n"   /* de */
-    "Connexion|Déconnexion|Réglages|Téléphones|En attente\n"   /* fr */
-    "Collega|Scollega|Impostazioni|Telefoni|In attesa\n"   /* it */
-    "Conectar|Desconectar|Ajustes|Teléfonos|En espera\n"   /* es */
-    "Verbinden|Loskoppelen|Instellingen|Telefoons|Wacht\n"   /* nl */
-    "Ligar|Desligar|Definições|Telemóveis|Em espera\n"   /* pt */
-    "Połącz|Rozłącz|Ustawienia|Telefony|Oczekiwanie\n"   /* pl */
-    "Подключить|Отключить|Настройки|Телефоны|Ожидайте\n"   /* ru */
-    "连接|断开|设置|手机|等待\n";   /* zh-Hans */
+    CPL_MSG_BTN_CONNECT "|" CPL_MSG_BTN_DISCONNECT "|" CPL_MSG_BTN_SETTINGS "|" CPL_MSG_BTN_PHONES "|"
+    CPL_MSG_BTN_CREDITS "|" CPL_MSG_IDLE "\n"   /* en */
+    "Verbinden|Trennen|Einstellungen|Telefone|Mitwirkende|Wartet\n"   /* de */
+    "Connexion|Déconnexion|Réglages|Téléphones|Crédits|En attente\n"   /* fr */
+    "Collega|Scollega|Impostazioni|Telefoni|Crediti|In attesa\n"   /* it */
+    "Conectar|Desconectar|Ajustes|Teléfonos|Créditos|En espera\n"   /* es */
+    "Verbinden|Loskoppelen|Instellingen|Telefoons|Credits|Wacht\n"   /* nl */
+    "Ligar|Desligar|Definições|Telemóveis|Créditos|Em espera\n"   /* pt */
+    "Połącz|Rozłącz|Ustawienia|Telefony|Podziękowania|Oczekiwanie\n"   /* pl */
+    "Подключить|Отключить|Настройки|Телефоны|Участники|Ожидайте\n"   /* ru */
+    "连接|断开|设置|手机|制作人员|等待\n";   /* zh-Hans */
 
 
 /* Appends word (CPL_W_*) in lang to out (at most cap - 1 bytes in all); returns the new length. */

@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<!-- IDs must match CPPlugin.cpp; those libcicplay fills (the Settings, Dark mode, Phones and pairing pages) also cpl_hmi.cpp. -->
+<!-- IDs must match CPPlugin.cpp; those libcicplay fills (the Settings, Dark mode, Phones, pairing and Credits pages) also cpl_hmi.cpp. -->
 <pluginApps>
   <pluginApp applicationType="Multimedia" applicationWeight="0" text="Apple CarPlay">
     <actions>
@@ -34,7 +34,9 @@
       <raAction id="522" />
       <raAction id="525" />
       <raAction id="526" />
+      <raAction id="530" />
       <hmiAction id="523" target="600" />
+      <hmiAction id="531" target="90" />
     </actions>
     <models>
       <raDataModel id="382" />
@@ -48,6 +50,7 @@
       <raDataModel id="441" />
       <raDataModel id="442" />
       <raDataModel id="443" />
+      <raDataModel id="444" />
       <raListModel id="621" />
       <raDataModel id="628" />
       <raBoolModel id="629" value="FALSE" />
@@ -58,6 +61,19 @@
       <raDataModel id="553" />
       <raDataModel id="554" />
       <raDataModel id="555" />
+      <raDataModel id="770" />
+      <raDataModel id="771" />
+      <raDataModel id="772" />
+      <raDataModel id="773" />
+      <raDataModel id="774" />
+      <raDataModel id="775" />
+      <raDataModel id="776" />
+      <raDataModel id="777" />
+      <raDataModel id="778" />
+      <raDataModel id="779" />
+      <raDataModel id="780" />
+      <raDataModel id="781" />
+      <raDataModel id="782" />
       <raBoolModel id="560" value="FALSE" />
       <raBoolModel id="561" value="FALSE" />
       <raBoolModel id="562" value="FALSE" />
@@ -92,10 +108,28 @@
           <button id="22" action="387" text="Disconnect" model="441" />
           <button id="25" action="610" text="Phones" model="443" />
           <button id="28" action="520" text="Settings" model="442" />
+          <button id="29" action="530" text="Credits" model="444" />
           <label id="27" text="" model="386">
             <properties><property id="2" value="false" /></properties>
           </label>
           <label id="23" text="" model="382" />
+        </components>
+      </hmiState>
+      <hmiState id="90" text="Credits" textModel="444">
+        <components>
+          <label id="790" text="" model="770" />
+          <label id="791" text="" model="771" />
+          <label id="792" text="" model="772" />
+          <label id="793" text="" model="773" />
+          <label id="794" text="" model="774" />
+          <label id="795" text="" model="775" />
+          <label id="796" text="" model="776" />
+          <label id="797" text="" model="777" />
+          <label id="798" text="" model="778" />
+          <label id="799" text="" model="779" />
+          <label id="800" text="" model="780" />
+          <label id="801" text="" model="781" />
+          <label id="802" text="" model="782" />
         </components>
       </hmiState>
       <hmiState id="600" text="Settings" textModel="550">
@@ -169,6 +203,7 @@
       <actionEvent id="664" action="663" />
       <actionEvent id="407" action="404" />
       <actionEvent id="524" action="523" />
+      <actionEvent id="532" action="531" />
     </events>
   </pluginApp>
 </pluginApps>

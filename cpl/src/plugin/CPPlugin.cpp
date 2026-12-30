@@ -132,9 +132,10 @@ enum {
     PAGE_DARK = 30, PAGE_DARK_FIRST = 31,
     MODEL_STATUS = 382,
     MODEL_GAP = 386,         /* the blank line between the buttons and the status */
-    MODEL_BTN_FIRST = 440,   /* 440..443: button labels, in CPL_W_BTN_* order */
+    MODEL_BTN_FIRST = 440,   /* 440..444: button labels, in CPL_W_BTN_* order; 444 also Credits' title */
     ACTION_SET_FIRST = 520, ACTION_SET_ROWS = 3,   /* 520..522: Settings and its rows (cicplay_hmi_settings 0..2) */
     ACTION_SET_MORE = 525, ACTION_SET_COUNT = 5,   /* 525 Dark mode, 526 CIC messages: cicplay_hmi_settings 3, 4 */
+    ACTION_CREDITS = 530, EVENT_CREDITS = 532, MODEL_CREDITS_ROW = 770,   /* the last two libcicplay's: the page, its rows (770..782) */
     PAGE_MAIN = 20, PAGE_MAIN_FIRST = 21,
     CP_SCREEN = 410, CP_KEYS = 411,
     CP_EVENT_VISIBLE = 11, CP_PARAM_VISIBLE = 23,
@@ -345,7 +346,7 @@ static void sh_bool(void* a, unsigned m, int on) {
 static volatile int sh_lang = CPL_LANG_EN;   /* column, from sh_cic_lang */
 static volatile int sh_cic_lang = 0;         /* the CIC's language number, 0 until one is read */
 static void sh_buttons(void* a) {
-    for (int i = 0; i < 4; ++i) {   /* CPL_W_BTN_CONNECT.. in model order */
+    for (int i = 0; i < CPL_W_IDLE; ++i) {   /* CPL_W_BTN_CONNECT.. in model order */
         char b[64];
         b[cpl_word_put(b, 0, sizeof b, CPL_W_BTN_CONNECT + i, sh_lang)] = 0;
         sh_ui(a, MODEL_BTN_FIRST + i, b);
@@ -1292,6 +1293,7 @@ extern "C" void* cpl_create(bmw::IDispatcher& dispatcher, const char* name,
     }
     for (int m = 0; m < DARK_MODES; ++m) { Handler h; h.object = &sh_dark_obj[m]; h.stub = &onDark; app->addHandler(ACTION_DARK_FIRST + m, h); }
     sh_add(app, ACTION_PHONES, &onPhones<CPL_PHONES_OPEN>);
+    sh_add(app, ACTION_CREDITS, &onPhones<CPL_CREDITS_OPEN>);
     sh_add(app, ACTION_PHONE_LIST, &onPhoneRow);
     sh_add(app, ACTION_PHONE_ADD, &onPhones<CPL_PHONES_ADD>);
     sh_add(app, ACTION_PHONE_CONNECT, &onPhones<CPL_PHONE_CONNECT>);
