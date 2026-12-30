@@ -59,7 +59,7 @@ static const char kCplWords[] =
     "Verbinden|Loskoppelen|Instellingen|Telefoons|Wacht\n"   /* nl */
     "Ligar|Desligar|Definições|Telemóveis|Em espera\n"   /* pt */
     "Połącz|Rozłącz|Ustawienia|Telefony|Oczekiwanie\n"   /* pl */
-    "Подключить|Отключить|Настройки|Телефоны|Ожидайте\n"   /* ru */
+    "Подключить|Отключить|Настройки|Телефоны|Ожидание\n"   /* ru */
     "连接|断开|设置|手机|等待\n";   /* zh-Hans */
 
 
@@ -189,11 +189,11 @@ static const struct cpl_tr kCplTr[] = {
     {CPL_MSG_PHONE_IS_LAST, " (zuletzt)| (dernier)| (ultimo)| (último)| (laatste)| (último)| (ostatni)| (последний)| (上次)"},
     {CPL_MSG_PHONE_CONNECT, "Verbinden|Connexion|Collega|Conectar|Verbinden|Ligar|Połącz|Подключить|连接"},
     {CPL_MSG_PHONE_CONNECTED, "Verbunden|Connecté|Connesso|Conectado|Verbonden|Ligado|Połączony|Подключён|已连接"},
-    {CPL_MSG_PHONE_CONNECT_BUSY, "Verbinden: erst Trennen|Connexion : d'abord Déconnexion|Collega: prima Scollega|Conectar: antes Desconectar|Verbinden: eerst Loskoppelen|Ligar: primeiro Desligar|Połącz: najpierw Rozłącz|Подключить: сначала Отключить|连接：请先按“断开”"},
+    {CPL_MSG_PHONE_CONNECT_BUSY, "Verbinden: erst Trennen|Connexion : d'abord Déconnexion|Collega: prima Scollega|Conectar: antes Desconectar|Verbinden: eerst Loskoppelen|Ligar: primeiro Desligar|Połącz: najpierw Rozłącz|Подключить: сперва нажм. Отключить|连接：请先按“断开”"},
     {CPL_MSG_PHONE_MAIN, "Haupttelefon|Téléphone principal|Telefono principale|Teléfono principal|Primaire telefoon|Telemóvel principal|Telefon główny|Основной телефон|主要手机"},
     {CPL_MSG_PHONE_MAIN_NOT_SAVED, "Haupttelefon: nicht gespeichert|Tél. principal : non enregistré|Telefono principale: non salvato|Teléfono principal: no guardado|Primaire telefoon: niet opgeslagen|Telemóvel principal: não guardado|Telefon główny: nie zapisano|Основной телефон: не сохранено|主要手机：未保存"},
     {CPL_MSG_PHONE_REMOVE, "Entfernen|Supprimer|Rimuovi|Eliminar|Verwijderen|Remover|Usuń|Удалить|移除"},
-    {CPL_MSG_PHONE_REMOVE_BUSY, "Entfernen: erst Trennen|Supprimer : d'abord Déconnexion|Rimuovi: prima Scollega|Eliminar: antes Desconectar|Verwijderen: eerst Loskoppelen|Remover: primeiro Desligar|Usuń: najpierw Rozłącz|Удалить: сначала Отключить|移除：请先按“断开”"},
+    {CPL_MSG_PHONE_REMOVE_BUSY, "Entfernen: erst Trennen|Supprimer : d'abord Déconnexion|Rimuovi: prima Scollega|Eliminar: antes Desconectar|Verwijderen: eerst Loskoppelen|Remover: primeiro Desligar|Usuń: najpierw Rozłącz|Удалить: сперва нажм. Отключить|移除：请先按“断开”"},
     {CPL_MSG_PHONE_REMOVE_TITLE, "Telefon entfernen|Supprimer|Rimuovi telefono|Eliminar teléfono|Verwijderen|Remover|Usuń telefon|Удалить телефон|移除手机"},
     {CPL_MSG_PHONE_REMOVE_ASK, "Entfernen: |Supprimer |Rimuovere |¿Eliminar |Verwijderen: |Remover |Usunąć |Удалить |移除 "},
     {CPL_MSG_PHONE_REMOVE_END, "?| ?|?|?|?|?|?|?|？"},
@@ -225,7 +225,7 @@ static const struct cpl_tr kCplTr[] = {
     {CPL_MSG_DARK_DAY, "  Auto: |  Voiture : |  Auto: |  Coche: |  Auto: |  Carro: |  Auto: |  Авто: |  车辆："},
     {CPL_MSG_DARK_IS_DAY, "Tag|jour|giorno|día|dag|dia|dzień|день|白天"},
     {CPL_MSG_DARK_IS_NIGHT, "Nacht|nuit|notte|noche|nacht|noite|noc|ночь|夜间"},
-    {CPL_MSG_DARK_UNKNOWN, "unbekannt|inconnu|n.d.|sin datos|onbekend|sem dados|nieznane|н/д|未知"},
+    {CPL_MSG_DARK_UNKNOWN, "unbekannt|inconnu|n.d.|sin datos|onbekend|sem dados|nieznane|неизвестно|未知"},
     {CPL_MSG_DARK_NEXT, "Ab der nächsten Verbindung|Dès la prochaine connexion|Dalla prossima connessione|Desde la próxima conexión|Vanaf de volgende verbinding|A partir da próxima ligação|Od następnego połączenia|Со следующего подключения|下次连接时生效"},
 };
 
@@ -244,7 +244,7 @@ static const char kCplSetWords[] =
     "Logbestanden|Auto-openen|CIC-meldingen|Niet opgeslagen|crash|HMI ontbreekt|USB ontbreekt|pauze\n"   /* nl */
     "Registos|Início auto|Mensagens CIC|Não guardado|falha|HMI ausente|USB ausente|pausa\n"   /* pt */
     "Logi|Autostart|Komunikaty CIC|Nie zapisano|awaria|brak HMI|brak USB|pauza\n"   /* pl */
-    "Логи|Автооткрытие|Сообщения CIC|Не сохранено|сбой|нет HMI|нет USB|пауза\n"   /* ru */
+    "Запись логов|Автозапуск|Сообщения CIC|Не сохранено|сбой|нет HMI|нет USB|пауза\n"   /* ru */
     "日志|自动启动|CIC消息|未保存|崩溃|无HMI|无USB|暂停\n";   /* zh-Hans */
 
 /* Appends settings word (CPL_S_*) in lang to out (at most cap - 1 bytes in all); returns the new length. */
