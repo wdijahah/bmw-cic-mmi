@@ -108,6 +108,12 @@ The skip keys and the scroll wheel are CarPlay's alone while it can act on their
 
 The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`, `mfl_wheel_hold=back`.
 
+**MEDIA held** (`media_hold=carplay`, default `stock`): while a CarPlay session runs, holding MEDIA about a second opens CarPlay from any CIC screen, and on the CarPlay page leaves it to the CIC Main Menu, like `cic_home`. A short press stays MEDIA's own, on its release instead of its press: the plugin holds MEDIA's press back until it knows how long the key is held. Not under camera/PDC.
+
+**MEDIA without a session**: the CIC keeps AUX, the input CarPlay plays on, as its source over its sleep, so after waking MEDIA opens the AUX page. With an empty file `media.on` in `CPLSET/` on the stick, MEDIA opens the Apple CarPlay page then instead. Leave it out if something else is plugged into the AUX socket. An update from a stick without the file turns it off again. With Auto-open off the plugin's library is then loaded at boot as well, not at the first **Connect**.
+
+**OPTION held** (`option_hold`, default `none`): any single action for OPTION held 0.7 s or longer while CarPlay is on screen; a short press then does what `option` says, on its release. `option=stock` with `option_hold=cic_home` keeps OPTION as on the CIC's own pages (its Options) and leaves CarPlay when held; `option=cic_home` with `option_hold=stock` is the other way round.
+
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
 
 ## Dark mode
@@ -159,9 +165,9 @@ from the stick's `CPLSET/` to the CIC (`/mnt/hbdebug/cpl`). Any other file there
 it, and `switches.list` itself stays on the stick. `CPLINSTALL.TXT` lists each file copied as `SWITCH_SET` and each one
 removed as `SWITCH_REMOVED`.
 
-Most files are only ever copied: a stick without one leaves the CIC's copy as it is. `nosvs.on` and the files named in
-`switches.list` (the stick names `maxfps.txt` and `autostart.off`) follow the stick both ways: one the stick does not
-have is removed from the CIC, but not `nosvs.on` on a CIC without the voice control FSC (see its row).
+Most files are only ever copied: a stick without one leaves the CIC's copy as it is. `nosvs.on`, `media.on` and the files
+named in `switches.list` (the stick names `maxfps.txt` and `autostart.off`) follow the stick both ways: one the stick
+does not have is removed from the CIC, but not `nosvs.on` on a CIC without the voice control FSC (see its row).
 
 | File | What it sets | No file on the CIC |
 | --- | --- | --- |
@@ -173,6 +179,7 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `logs.on` | **Logging**, see [Settings](#settings-on-the-cic-settings-button). The stick has one. Past 4 MB a log becomes `<name>.old`, in place of the one before, and a new one begins | off |
 | `autostart.off` | **Auto-open** off, see [Settings](#settings-on-the-cic-settings-button). A stick without it turns Auto-open on | Auto-open on |
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
+| `media.on` | MEDIA opens the Apple CarPlay page after waking, see [Button remapping](#button-remapping-cplsetbuttonstxt). A stick without it turns this off | off |
 | `apnnav.on` | the experimental navigation prompts on Asian CICs, see [Troubleshooting](#troubleshooting) | off |
 | `nosvs.on` | makes the CIC act as if its voice control FSC (`00170001.swt`) were there; the `SVS` coding is still needed. The installer creates it by itself on a CIC without that file (`CPLINSTALL.TXT`: `SVS_FSC_MISSING`, then `SWITCH_AUTO nosvs.on`, or `SWITCH_KEEP nosvs.on` when an empty one is there already) | off |
 | `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt` and `autostart.off` are not copied at all | (stays on the stick) |
