@@ -128,7 +128,7 @@ They are read on every CIC version CarPlay supports; in a car they have been tes
 ## Settings on the CIC (Settings button)
 
 The CarPlay page has four buttons, Connect, Disconnect, Phones and **Settings**, then a blank line and the status line
-("Waiting" while there is nothing else to say). Settings opens a page with three rows, each with BMW's own checkbox, and
+("Waiting" while there is nothing else to say). Settings opens a page with four rows, each with BMW's own checkbox, and
 the **Dark mode** row (see [Dark mode](#dark-mode)): pushing a checkbox row switches it on or off, and the page stays
 open. Back goes to the CarPlay page:
 
@@ -137,13 +137,14 @@ open. Back goes to the CarPlay page:
 | Logging | `logs.on` (on) | `plugin.log` at once, the session's logs (`cicplay.log` and the rest) from the next Connect |
 | Auto-open | `autostart.off` (off) | at once |
 | CIC messages | `popups.on` (on) | the next time CarPlay is shown (see [below](#cic-messages-over-carplay)) |
+| Volume bar | `volbar.off` (off) | at once (see [below](#volume-bar)) |
 
 The tick is how the setting really is: if its file cannot be written or removed, the setting and its tick stay as they
 were and the line under the rows says "Not saved". If auto-open cannot run, its row says why: "Auto-open (crash)",
 "(noHMI)", "(noUSB)" or "(pause)"; after a crash and while paused its tick is off. Auto-open is the
 same switch as **Auto-open** in the install menu's **Config**. Everything else is set from the stick (the install menu or
-[`CPLSET/`](#settings-on-the-stick-cplset)). A stick installed later also sets these three: `autostart.off` as the stick
-has it, `logs.on` and `popups.on` only when the stick has them.
+[`CPLSET/`](#settings-on-the-stick-cplset)). A stick installed later also sets these four: `autostart.off` as the stick
+has it, `logs.on`, `popups.on` and `volbar.off` only when the stick has them.
 
 The page is a plain RHMI state. Its rows are `checkbox` components: `model` is a `raBoolModel` (the tick, sent with
 `PluginApp::updateModel(unsigned, bool)`), `textModel` the text. HmiMain does not move the tick when a row is pushed, it
@@ -173,6 +174,7 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `logs.on` | **Logging**, see [Settings](#settings-on-the-cic-settings-button). The stick has one. Past 4 MB a log becomes `<name>.old`, in place of the one before, and a new one begins | off |
 | `autostart.off` | **Auto-open** off, see [Settings](#settings-on-the-cic-settings-button). A stick without it turns Auto-open on | Auto-open on |
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
+| `volbar.off` | **Volume bar** off, see [Volume bar](#volume-bar) | Volume bar on |
 | `apnnav.on` | the experimental navigation prompts on Asian CICs, see [Troubleshooting](#troubleshooting) | off |
 | `nosvs.on` | makes the CIC act as if its voice control FSC (`00170001.swt`) were there; the `SVS` coding is still needed. The installer creates it by itself on a CIC without that file (`CPLINSTALL.TXT`: `SVS_FSC_MISSING`, then `SWITCH_AUTO nosvs.on`, or `SWITCH_KEEP nosvs.on` when an empty one is there already) | off |
 | `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt` and `autostart.off` are not copied at all | (stays on the stick) |
@@ -193,6 +195,33 @@ To turn it on, tick **CIC messages** in CarPlay's [Settings](#settings-on-the-ci
 
 Where the plugin cannot take the CIC's own side panels away (an untried HmiMain build), the switch does nothing: CarPlay
 runs as without it, and `plugin.log` says `no popups over CarPlay`.
+
+## Volume bar
+
+The CIC shows the volume for 3 seconds after it changes: over CarPlay, the iDrive menus and films, but not over a camera or
+PDC. Muted, it shows a crossed loudspeaker; not in a call, Siri or a navigation prompt: they are heard all the same. On by
+default; to turn it off, untick **Volume bar** in CarPlay's [Settings](#settings-on-the-cic-settings-button), or put an empty
+file `volbar.off` in `CPLSET/` on the stick before installing.
+
+A handset next to the bar means a call or Siri, an arrow a navigation prompt, the loudspeaker everything else. The car does
+not tell the prompts' volume, only the steps of the knob and of the steering wheel's volume buttons, so the bar counts those
+made while a prompt plays. It starts, after each start of the CIC, where the car starts the calls' volume. That is an
+estimate until the volume has been turned as far as it goes during prompts once.
+
+How far the volume goes differs between cars, and between music and voice (Siri, calls). The bar starts with 0 to 60 and 9 to
+48, goes further when the volume does, and learns a scale's end when the knob is turned two more steps there. The top is a
+full bar; at the bottom of voice's scale a part stays filled (9 of 48), as it is still heard. The car does not tell
+navigation's ends, so voice's are taken for it: an assumption. They are kept in `/mnt/hbdebug/cpl/volbar.json`: `source`,
+`channel` (the audio connection; `other` is all but the two named), `max` and `min`, and navigation's `start`: where its
+volume starts, in percent of the way from `min` to `max`. That is 54 until the volume is turned in the first call after a
+start of the CIC, which tells it. To start over, delete that file and restart the CIC.
+
+`libcicplay.so` is told of each change by HmiMain; it is loaded at the CIC's start for this also with Auto-open off. The
+picture is drawn by a small program of its own, `volbar`, on a hardware layer nobody uses. Over CarPlay it is dark
+while [Dark mode](#dark-mode) has CarPlay dark, otherwise light: also with **Never**, when the iPhone's own look is not
+known. If the CIC does not get through its start twice in a row with it, the setting is switched off.
+In a HmiMain that is not in the [table](#supported-hmimain-builds) and in `B0909-500-0920E` nothing is hooked, and the row says
+"Volume bar (noHMI)".
 
 ## Languages
 

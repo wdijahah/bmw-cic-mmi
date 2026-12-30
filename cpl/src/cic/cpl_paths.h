@@ -311,6 +311,14 @@
  * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
 #define CPL_POPUPS_ON CPL_DIR "/popups.on"
 
+/* The volume is shown for 3 s after each change (volbar_hook.c). Switch: volbar.off (Volume bar on the Settings page) = not.
+ * CPL_VOLBAR_MARK is only there while that starts: found at two starts in a row, it is switched off. */
+#define CPL_VOLBAR CPL_DIR "/volbar"
+#define CPL_VOLBAR_OFF CPL_DIR "/volbar.off"
+#define CPL_VOLBAR_MARK CPL_DIR "/volbar.run"
+/* The ends of its scales in this car, as learned: source, channel (audio connection), max and min of each. */
+#define CPL_VOLBAR_JSON CPL_DIR "/volbar.json"
+
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
  * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
  * hardware layer L1 (gf 6), which converts to RGB itself. A Connect is refused
