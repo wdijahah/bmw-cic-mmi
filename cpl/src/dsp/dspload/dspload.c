@@ -309,7 +309,9 @@ static void log_open(int argc, char **argv)
     int i;
     if (access(CPL_LOGS_ON, F_OK) != 0) return;
     g_log = fopen(CPL_LOGDIR "/dspload.log", "a");
-    if (!g_log) { out("LOG_OPEN_FAILED %s err=%d\n", CPL_LOGDIR "/dspload.log", errno); return; }
+    /* Not on stdout: the installer reads the answer to "image" there, and the plugin, which makes the folder, may never
+     * have run. */
+    if (!g_log) { fprintf(stderr, "LOG_OPEN_FAILED %s err=%d\n", CPL_LOGDIR "/dspload.log", errno); return; }
     fprintf(g_log, "%ld dspload pid %d:", mono_ms(), (int)getpid());
     for (i = 1; i < argc; i++) fprintf(g_log, " %s", argv[i]);
     fputc('\n', g_log); fflush(g_log);
