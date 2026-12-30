@@ -1759,6 +1759,12 @@ static int l1_auto(int ev) {
     }
     if (!g_iba_layer || g_disp_hidden || *(volatile unsigned long*)iba_a(0x091fda28UL) != 0) { g_leave_pic = 0; return 0; }
     if (leave_hold()) return 1;
+    /* The stop has begun (user_left() looks at a running display only) and page 410 is gone: another page is up. While it is
+       still in front, our picture covers its empty window, and a moment more, as in leave_hold(). */
+    if (!g_live_disp && !g_live_user && !g_page_shown) {
+        long gone = g_leave_gone_ms;
+        if (!gone || (unsigned long)(mono_ms() - gone) >= (unsigned long)CPL_LEAVE_SETTLE_MS) return 0;
+    }
     return !(user_left() || (g_cam_b && (g_cam || (g_cam_left && !g_live_user))));
 }
 static int rgb_show() {
@@ -2605,7 +2611,7 @@ struct NativeBackend {
             g_live_disp = 1; g_live_disp_ms = mono_ms();
             src_away_clear();
             clog("display ON");
-            cam_event(app, EVENT_OPEN_CP);
+            if (g_live_user) cam_event(app, EVENT_OPEN_CP);   /* else gone again meanwhile: the poll thread hides it */
         } else if ((g_live_disp || hidden_page_open()) && (str_eq(s, CPL_MSG_PLAYER_STOPPED) || str_eq(s, CPL_MSG_PLAYER_ERROR) || str_eq(s, CPL_MSG_PLAYER_STOPPING))) {
             clog(g_live_disp ? "display OFF" : "display OFF, hidden: its page was open again");
             g_live_disp = 0;
@@ -2766,7 +2772,7 @@ static void bg_tick(void* app, NativeBackend& b, long now) {
         g_show_pending = 0; g_auto_player.stop(b, now); return;
     }
     if (!g_disp_hidden) g_show_pending = 0;
-    else if (g_show_pending && disp_show(app, now)) g_show_pending = 0;
+    else if (g_show_pending && g_live_user && disp_show(app, now)) g_show_pending = 0;
 }
 /* HMI thread: a 0x80 in the connection table that is not ours released (its answer is nobody's). 0 if not sent. */
 static int ent_release_foreign(const char* why) {
@@ -2807,7 +2813,7 @@ static int ent_clear(void* app, long now) {
  * display runs or closes, a voice request is on its way (the start waits for it too), or another cicaalive (Android
  * Auto) runs. */
 static void display_prep(void* app) {
-    if (!g_cp_polling || g_bye || !g_live_user || g_auto_player.active() || close_left() || g_aux <= 0 || voice_blocks_begin()) {
+    if (!g_cp_polling || g_bye || !g_live_user || g_auto_player.active() || close_left() || !g_aux || voice_blocks_begin()) {
         clog("display prep: skipped (no session, Disconnect pressed, user away, a display running or closing, auxsrc not done, or a voice request)");
         return;
     }
@@ -2815,7 +2821,7 @@ static void display_prep(void* app) {
     int ok = iba_check(app);
     hsct_subscribe(1);
     int listed = ok ? ent_listed() : -1;
-    if (listed == 1) ent_release_foreign("0x80 listed at the display prep");
+    if (listed == 1 && g_aux > 0) ent_release_foreign("0x80 listed at the display prep");   /* auxsrc failed: the start is refused, the table is all it needs */
     clog_val("display prep: firmware check and listeners ok", ok);
     clog_val("display prep: 0x80 listed (1 released now, 0 not, -1 table not readable)", listed);
 }
