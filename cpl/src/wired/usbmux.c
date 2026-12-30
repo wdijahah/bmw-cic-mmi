@@ -409,6 +409,9 @@ static void conn_close(struct cp_stream *s)
             send_tcp(m, c->sport, c->dport, c->tx_seq, c->tx_ack, TH_RST, NULL, 0);
         c->state = C_CLOSED;
     }
+    free(c->ib); /* the reader takes nothing more for it; the rest stays for a thread still in here */
+    c->ib = NULL;
+    c->ib_len = 0;
     pthread_cond_broadcast(&m->changed);
     pthread_mutex_unlock(&m->lock);
 }

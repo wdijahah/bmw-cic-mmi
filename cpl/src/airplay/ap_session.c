@@ -746,6 +746,8 @@ static void handle_feedback(struct ap_session *s, struct ap_buf *body)
 {
     struct ap_pl *streams = ap_pl_array();
     uint64_t now = s->ntp ? ap_ntp_now(s->ntp) : 0;
+    if (!streams)
+        return;
     for (int i = 0; i < AP_MAX_AUDIO; i++)
         if (s->audio[i])
             ap_pl_append(streams, ap_audio_feedback(s->audio[i], now));

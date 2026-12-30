@@ -410,8 +410,8 @@ int pair_record_load(struct pair_record *pr, const char *path)
         pr->dict = pl_from_xml(buf, n);
     }
     free(buf);
-    if (pr->dict && (!pl_get_string(pr->dict, "HostID") || !pl_get_data(pr->dict, "RootCertificate") ||
-                     !pl_get_data(pr->dict, "RootPrivateKey"))) {
+    if (pr->dict && (!pl_get_string(pr->dict, "HostID") || !pl_get_string(pr->dict, "SystemBUID") ||
+                     !pl_get_data(pr->dict, "RootCertificate") || !pl_get_data(pr->dict, "RootPrivateKey"))) {
         LOGW(TAG, "the saved pair record is not complete");
         pl_free(pr->dict);
         pr->dict = NULL;

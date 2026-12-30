@@ -488,7 +488,7 @@ struct ap_pl *ap_info_build(const struct airplay_server *server)
             ap_pl_set(d, "imageData", ap_pl_data(ic->data, ic->len));
             ap_pl_append(icons, d);
         }
-        if (icons->count > 0) {
+        if (icons && icons->count > 0) {
             ap_pl_set(info, "oemIcons", icons);
             ap_pl_set(info, "oemIconLabel",
                       ap_pl_str(cfg->oem_icon_label && *cfg->oem_icon_label ? cfg->oem_icon_label

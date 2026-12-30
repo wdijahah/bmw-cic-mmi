@@ -31,7 +31,8 @@ struct usbmux;
 struct usbmux *usbmux_start(struct cp_usb *usb, int timeout_ms);
 /* Connects to a service port on the phone. Returns a stream, or NULL if the
  * phone refused or did not answer. The stream's close() resets the
- * connection; its memory stays with the mux until usbmux_stop. */
+ * connection and drops what was not read yet; the stream itself stays with
+ * the mux until usbmux_stop. */
 struct cp_stream *usbmux_connect(struct usbmux *m, uint16_t port, int timeout_ms);
 /* Waits up to timeout_ms (negative: forever) until a read on the stream
  * would not block. Returns 1 if readable (data, or closed), 0 on timeout. */

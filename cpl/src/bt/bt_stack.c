@@ -1388,6 +1388,8 @@ int bt_stack_page_bonded(struct bt_stack *bt, int force)
         return -1;
     pthread_mutex_lock(&bt->lock);
     bt->page_force = force;
+    if (bt->page_fails < 0) /* bt_phones_ask's -1: that call ended without page_next */
+        bt->page_fails = 0;
     int count = call_order_locked(bt, idx);
     for (int n = 0; n < count && !found; n++) { /* each phone in turn, when the one before did not answer */
         int pos = (n + bt->page_fails) % count;

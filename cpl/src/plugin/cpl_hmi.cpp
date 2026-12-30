@@ -246,7 +246,9 @@ static int clog(const char* s) {
 }
 static void clog_val(const char* tag, int value) {
     if (!g_logs) return;
-    char b[112]; unsigned n = put_str(b, 0, tag); n = put_str(b, n, "="); n = put_int(b, n, value); b[n] = 0; clog(b);
+    char b[192]; unsigned n = 0;
+    while (tag[n] && n < sizeof(b) - 13) { b[n] = tag[n]; ++n; }   /* 13: "=", a number of up to 11 characters, the end */
+    n = put_str(b, n, "="); n = put_int(b, n, value); b[n] = 0; clog(b);
 }
 
 /* ---------------- host shim bridge (CPPlugin.so) ---------------- */
