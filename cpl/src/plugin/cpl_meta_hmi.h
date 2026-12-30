@@ -4,8 +4,8 @@
  *   - the artist, album and title of the track the phone reports (cpl_meta.h) are the lines of the entertainment
  *     details page in the split screen (CMainMenuEntertainmentSplitscreenController), as for an iPod; a line without
  *     text is hidden;
- *   - the multimedia status bar of the central display says "CarPlay" (the text CMultimediaStatusbar::updateAuxInFront
- *     sets), also when the phone sent no track; without an icon, beside which the text would be cut.
+ *   - the multimedia status bar of the central display shows the title of the track that plays, or "CarPlay" while none
+ *     does (the text CMultimediaStatusbar::updateAuxInFront sets); without an icon, beside which it would be cut.
  * When CarPlay's sound stops (for the page also: the phone sends no track), what HmiMain had there is put back.
  *
  * Everything is called on the thread that owns it: the page and the status bar on the HMI thread, through that
