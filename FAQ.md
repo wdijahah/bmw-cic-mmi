@@ -50,6 +50,10 @@ Wired CarPlay needs **iOS 16 or later**.
 plugin installs but never appears under CD/Multimedia, and the install menu says "Coding: REMOTE_HMI not aktiv". Cars
 that came without BMW Apps may also need `A4A`, `A4A_REMOTE_APPS`, `TERMINAL_UI` and `CONNECTED_DRIVE` set active.
 
+In BimmerCode both are under Headunit > Expert mode, but they can be in different groups there. Use the search bar to
+find them (on an iPhone, swipe down on the list to see it). A coding app can show `aktiv` although the CIC does not have
+it: `INSTMENU.TXT` on the install stick has the value of `REMOTE_HMI` the CIC reads.
+
 ### Which USB port do I use?
 
 The **glovebox** port, for the install stick, the phone cable and the Wi-Fi dongle. On cars with a Combox, the armrest
