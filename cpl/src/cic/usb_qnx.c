@@ -91,6 +91,13 @@
  * is missing): GitHub #184 restarted io-usb in that state 7 s after the power came back. Its inserts after a port
  * cycle have come 0.4-4.6 s after the power. */
 #define PORT_BACK_MORE_MS 8000
+/* After cp_usb_qnx_closed()'s switching the port is watched this long, as long as the plugin tries to connect again
+ * (CPL_USB_AGAIN_GIVE_UP_MS). Empty with its power on for EARLY_EMPTY_MS: the phone was unplugged. Not at once: with a
+ * phone plugged in it has read empty right after the power came back, too. */
+#define EARLY_WATCH_MS 30000
+#define EARLY_EMPTY_MS 2000
+/* A Connect that comes later than this after a hang is no recovery any more: no "USB recovery" line. */
+#define REC_LATE_MS 60000
 /* Nothing on the port while io-usb still lists the phone of a dead link: its removal is waited for this long. io-usb
  * polls the ports every 100 ms and reports an unplug within about that. */
 #define UNPLUG_REMOVE_MS 3000
@@ -160,6 +167,17 @@ static int g_err_looked;                    /* under g_mx: the session's first f
 static int g_replug_empty;                  /* under g_mx: the port was seen empty since g_dead */
 static int64_t g_replug_since;              /* under g_mx: something on it since then, from this time; 0 not */
 static int g_down;                          /* io-usb was ended and not started again (the opening thread's own) */
+/* cp_usb_qnx_closed()'s switching of the port, under g_mx: EARLY_RUNS while the power is off, then EARLY_ON, since
+ * g_early_on, until the phone is listed again, an open has waited for it, or early_step() ends it. */
+enum { EARLY_NONE, EARLY_RUNS, EARLY_ON };
+static int g_early;
+static int64_t g_early_on;
+/* under g_mx: the port stayed empty after that, so the phone counts as unplugged. It may only have been slow: its next insert
+ * within PORT_BACK_MS of g_early_on is no plug-in. */
+static int g_early_slow;
+static int g_hung;                          /* under g_mx: that switching was for the last session. Until the next open or early_step() */
+static pthread_mutex_t g_rec_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct usb_rec g_rec;                /* under g_rec_lock: the recovery going on, for its log line */
 static int g_open_hung;                     /* finish_open failed on it (the opening thread's own) */
 static volatile uint32_t g_last_in;         /* ms of the last completed bulk IN, any pipe */
 static void (*g_restart_hook)(int up);
@@ -184,10 +202,54 @@ static int same_dev(const usbd_device_instance_t *a, const usbd_device_instance_
     return a->path == b->path && a->devno == b->devno && a->generation == b->generation;
 }
 
+static int link_is_dead(void)
+{
+    int d;
+    pthread_mutex_lock(&g_mx);
+    d = g_dead;
+    pthread_mutex_unlock(&g_mx);
+    return d;
+}
+
+/* Under g_mx: our own switching of the port has taken the phone away and it is not back yet. */
+static int early_away(void)
+{
+    return g_early == EARLY_RUNS || (g_early == EARLY_ON && now_ms() - g_early_on < PORT_BACK_MS);
+}
+
+/* USB has hung: the recovery's log line begins. Not under g_mx. */
+static void rec_start(void)
+{
+    char text[240] = "";
+    int64_t now = now_ms();
+    pthread_mutex_lock(&g_rec_lock);
+    if (g_rec.at[USB_REC_DATA])
+        usb_rec_text(&g_rec, text, sizeof(text));
+    memset(&g_rec, 0, sizeof(g_rec));
+    g_rec.at[USB_REC_DATA] = now - (int64_t)((uint32_t)now - g_last_in);
+    usb_rec_mark(&g_rec, USB_REC_NOTICED, now);
+    pthread_mutex_unlock(&g_rec_lock);
+    if (text[0])
+        LOGW(TAG, "USB recovery: hung again before it was done; %s", text);
+}
+
+void cp_usb_qnx_mark(enum usb_rec_step step)
+{
+    char text[240] = "";
+    pthread_mutex_lock(&g_rec_lock);
+    if (usb_rec_mark(&g_rec, step, now_ms()) && step == USB_REC_PICTURE) {
+        usb_rec_text(&g_rec, text, sizeof(text));
+        memset(&g_rec, 0, sizeof(g_rec));
+    }
+    pthread_mutex_unlock(&g_rec_lock);
+    if (text[0])
+        LOGW(TAG, "USB recovery: %s", text);
+}
+
 /* libusbdi's thread: record, log, tell the watcher once per attached phone. */
 static void on_insert(struct usbd_connection *c, usbd_device_instance_t *in)
 {
-    int i, fresh = 1;
+    int i, fresh = 1, own;
     (void)c;
     if (!IS_PHONE(in->ident.vendor, in->ident.device)) {
         LOGD(TAG, "insert %04x:%04x (not an iPhone) ignored", (unsigned)in->ident.vendor,
@@ -200,6 +262,14 @@ static void on_insert(struct usbd_connection *c, usbd_device_instance_t *in)
             fresh = 0;
     if (g_ninst < MAX_INST)
         g_inst[g_ninst++] = *in;
+    own = early_away() || (g_early_slow && now_ms() - g_early_on < PORT_BACK_MS);
+    if (fresh)
+        g_early_slow = 0;
+    /* Back from cp_usb_qnx_closed()'s switching. One listed as it hung is from before, its removal still to come. */
+    if (fresh && g_early == EARLY_ON && in->path == g_dead_inst.path && (!g_dead || in->config != g_dead_inst.config)) {
+        g_early = EARLY_NONE;
+        g_dead = g_lost = 0;
+    }
     pthread_mutex_unlock(&g_mx);
     LOGI(TAG, "insert path=%u devno=%u gen=%u %04x:%04x class=%02x/%02x/%02x cfg=%u if=%u alt=%u",
          (unsigned)in->path, (unsigned)in->devno, (unsigned)in->generation,
@@ -213,6 +283,8 @@ static void on_insert(struct usbd_connection *c, usbd_device_instance_t *in)
              (unsigned)in->ident.device);
         return;
     }
+    if (own)                             /* nobody plugged it in: whether CarPlay connects again is up to the plugin */
+        return;
     pthread_mutex_lock(&g_cb_lock);
     if (g_arrived)
         g_arrived(g_arrived_user);
@@ -403,6 +475,7 @@ static int link_dead(struct qdev *q, const char *what, const char *why)
     q->gone = 1;
     pthread_mutex_unlock(&g_mx);
     if (first) {
+        rec_start();
         LOGE(TAG, "the USB link is dead (%s): %s, and the iPhone not reported removed (%u URB errors this session)",
              what, why, g_urb_errors);
         cp_ehci_log("at the hang");
@@ -455,7 +528,7 @@ static int wait_plugged(int64_t deadline_ms, int (*cancelled)(void))
     int64_t t0 = now_ms(), plugged = 0;
     int said = 0;
     for (;;) {
-        if (!cp_usb_qnx_dead())
+        if (!link_is_dead())
             return 0;                    /* io-usb reported it removed */
         if (!port_empty()) {
             if (!said)
@@ -535,10 +608,11 @@ static int restart_io_usb(void)
 
 /* After the port's power came back: waits for io-usb to report the phone of g_dead removed and inserted again.
  * 0 = the phone is back on its high-speed bus, or it is not plugged in any more; -1 = it is not (or fell back to a
- * companion controller). fell_back: it had before, and that listing gets UNPLUG_REMOVE_MS to go. */
-static int port_back(int fell_back, int (*cancelled)(void))
+ * companion controller). t0: when the power came back. fell_back: it had before, and that listing gets UNPLUG_REMOVE_MS
+ * to go. */
+static int port_back(int64_t t0, int fell_back, int (*cancelled)(void))
 {
-    int64_t t0, limit = PORT_BACK_MS;
+    int64_t limit = PORT_BACK_MS;
     int tick, dead;
     _uint8 dead_path;
     _uint32 dead_pid;
@@ -546,12 +620,12 @@ static int port_back(int fell_back, int (*cancelled)(void))
     dead_path = g_dead_inst.path;
     dead_pid = g_dead_inst.ident.device;
     pthread_mutex_unlock(&g_mx);
-    for (t0 = now_ms(), tick = 0; !(cancelled && cancelled()); sleep_ms(100), tick++) {
+    for (tick = 0; !(cancelled && cancelled()); sleep_ms(100), tick++) {
         int i, back = 0, wrong_path = 0;
         _uint8 other_path = 0;
         if (now_ms() - t0 >= limit) {
             /* Removed, and the port has the phone enabled: only io-usb's insert is missing. Once more, not longer. */
-            if (limit > PORT_BACK_MS || cp_usb_qnx_dead() || cp_ehci_port_live() != 1)
+            if (limit > PORT_BACK_MS || link_is_dead() || cp_ehci_port_live() != 1)
                 break;
             limit += PORT_BACK_MORE_MS;
             LOGW(TAG, "io-usb has not reported the iPhone in %d ms, but the port has it, enabled: waiting %d ms more",
@@ -588,7 +662,7 @@ static int port_back(int fell_back, int (*cancelled)(void))
     }
     if (cancelled && cancelled())
         return -1;
-    dead = cp_usb_qnx_dead();
+    dead = link_is_dead();
     if (!dead && cp_ehci_port_owned() == 1) {
         LOGW(TAG, "EHCI handed the port to a companion controller (PORT_OWNER)");
         return -1;
@@ -615,6 +689,7 @@ static int cycle_port(int full, int (*cancelled)(void))
     pthread_mutex_unlock(&g_mx);
     LOGW(TAG, "%s: switching the port off and on%s", lost ? "the USB link is lost" : "USB hangs",
          full ? " with a full reset of the controller" : "");
+    cp_usb_qnx_mark(USB_REC_PORT_OFF);
     rc = cp_ehci_port_cycle(full);
     if (rc == 1) {
         LOGW(TAG, "nothing is on the port to switch off: the iPhone was unplugged, nothing to recover");
@@ -622,7 +697,138 @@ static int cycle_port(int full, int (*cancelled)(void))
     }
     if (rc != 0)
         return -2;
-    return port_back(full, cancelled);
+    return port_back(now_ms(), full, cancelled);
+}
+
+/* One look at the port that was switched on again at on. empty: since when it is empty, 0 = it is not. When the phone was
+ * unplugged, and at the latest after EARLY_WATCH_MS, the hang is over: a replug counts as one (but see g_early_slow),
+ * whatever else is on the port at the next open keeps its power, and a later session's end is no hang. 0 = nothing left to
+ * watch. */
+static int early_step(int64_t on, int64_t *empty)
+{
+    int64_t now = now_ms();
+    int nothing = port_empty(), over;
+    if (!nothing)
+        *empty = 0;
+    else if (!*empty)
+        *empty = now;
+    pthread_mutex_lock(&g_mx);
+    if (g_early_on != on || g_early == EARLY_RUNS || (g_early == EARLY_NONE && !g_hung)) {
+        pthread_mutex_unlock(&g_mx);
+        return 0;                        /* settled, or it hung again */
+    }
+    over = (nothing && now - *empty >= EARLY_EMPTY_MS) || now - on >= EARLY_WATCH_MS;
+    if (over) {
+        g_early_slow = nothing && g_early == EARLY_ON;
+        g_early = EARLY_NONE;
+        g_hung = 0;
+    }
+    pthread_mutex_unlock(&g_mx);
+    if (over && nothing)
+        LOGI(TAG, "the iPhone was unplugged after its port was switched on");
+    return !over;
+}
+
+static void early_watch(int64_t on)
+{
+    int64_t empty = 0;
+    while (early_step(on, &empty))
+        sleep_ms(250);
+}
+
+static void *early_main(void *arg)
+{
+    int64_t on;
+    int rc;
+    (void)arg;
+    LOGW(TAG, "USB hangs: switching the port off and on as the session ends");
+    cp_usb_qnx_mark(USB_REC_PORT_OFF);
+    rc = cp_ehci_port_cycle(0);
+    pthread_mutex_lock(&g_mx);
+    g_early_on = on = now_ms();
+    g_early = rc == 0 ? EARLY_ON : EARLY_NONE;    /* else the next open does it all */
+    if (rc != 0)
+        g_hung = 0;
+    pthread_mutex_unlock(&g_mx);
+    if (rc == 0)
+        early_watch(on);
+    return NULL;
+}
+
+/* The phone needs about 4.6 s from the port's power on until io-usb lists it. So after a hang (not a lost link) the port
+ * is switched as soon as the session has let go of the phone, on a thread of its own, while the session and its picture
+ * are still being closed. Not before that: nothing may be attached then. */
+void cp_usb_qnx_closed(void)
+{
+    pthread_attr_t a;
+    pthread_t t;
+    int go;
+    pthread_mutex_lock(&g_mx);
+    go = g_dead && !g_lost && !g_open && g_early != EARLY_RUNS;
+    if (go) {
+        g_early = EARLY_RUNS;
+        g_early_slow = 0;
+        g_hung = 1;
+    }
+    pthread_mutex_unlock(&g_mx);
+    if (!go)
+        return;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&t, &a, early_main, NULL) != 0) {
+        pthread_mutex_lock(&g_mx);
+        g_early = EARLY_NONE;
+        g_hung = 0;
+        pthread_mutex_unlock(&g_mx);
+    }
+    pthread_attr_destroy(&a);
+}
+
+/* An open while cp_usb_qnx_closed() switches the port: waits for the power, a second or so. */
+static void early_wait(void)
+{
+    int runs;
+    do {
+        pthread_mutex_lock(&g_mx);
+        runs = g_early == EARLY_RUNS;
+        if (!runs)
+            g_hung = 0;
+        pthread_mutex_unlock(&g_mx);
+        if (runs)
+            sleep_ms(50);
+    } while (runs);
+}
+
+static int recover_usb(int *step, int (*cancelled)(void));
+
+/* The port is on again after cp_usb_qnx_closed() and the phone not seen back yet: that was recover_usb()'s first step, and
+ * only the wait for the phone is left of it. 0: go on, -1: cancelled, or nothing helped. */
+static int early_back(int *step, int (*cancelled)(void))
+{
+    int64_t on;
+    int early;
+    pthread_mutex_lock(&g_mx);
+    early = g_early == EARLY_ON;
+    on = g_early_on;
+    pthread_mutex_unlock(&g_mx);
+    if (!early || g_down)
+        return 0;
+    LOGI(TAG, "the port is on again since %d ms: waiting for the iPhone", (int)(now_ms() - on));
+    *step = 1;
+    if (link_is_dead())
+        (void)still_dead();              /* nobody was connected to io-usb as it left: no removal to wait for */
+    if (port_back(on, 0, cancelled) != 0) {
+        if (cancelled && cancelled())
+            return -1;                   /* the next open goes on with it */
+        pthread_mutex_lock(&g_mx);
+        g_early = EARLY_NONE;
+        pthread_mutex_unlock(&g_mx);
+        return recover_usb(step, cancelled);
+    }
+    pthread_mutex_lock(&g_mx);
+    g_early = EARLY_NONE;
+    pthread_mutex_unlock(&g_mx);
+    return 0;
 }
 
 /* Gets a hung USB going: the port, if that does not help the port again with a full reset of the controller, and at
@@ -706,7 +912,7 @@ static int repower_port(int *step, int (*cancelled)(void))
     }
     if (!listed)
         return 0;                        /* io-usb did report it removed: its insert comes as for a replug */
-    if (port_back(0, cancelled) == 0)
+    if (port_back(now_ms(), 0, cancelled) == 0)
         return 0;
     if (cancelled && cancelled())
         return -1;
@@ -724,7 +930,7 @@ static void unstick(int *step, int (*cancelled)(void))
     usbd_device_instance_t stale;
     int64_t t0;
     int listed;
-    if (*step >= 1 || g_down || cp_usb_qnx_dead() || cp_ehci_stuck() != 1)
+    if (*step >= 1 || g_down || link_is_dead() || cp_ehci_stuck() != 1)
         return;
     *step = 1;
     LOGW(TAG, "the USB controller is still stuck from an earlier hang: switching the port off and on");
@@ -2139,16 +2345,30 @@ static void notify_submit(struct qncm *n)
 
 /* The link, as the notifications read so far describe it. */
 struct ncm_link {
-    int connected;                    /* the last NETWORK_CONNECTION */
+    int connected;                    /* the last NETWORK_CONNECTION, or 0x2b with a speed */
+    int both;                         /* the last was a 0x2b: its end is still to come */
     unsigned long down, up;           /* the last CONNECTION_SPEED_CHANGE, bit/s; 0 = none */
 };
 
 /* Takes in one notification. 1 when data may flow: the link is connected and
  * the speed that belongs to this connection has been read. "Disconnected"
  * also forgets the speed (the next one comes with the next "connected"), and
- * a speed of 0 is the disconnected link's, not a known speed. */
+ * a speed of 0 is the disconnected link's, not a known speed.
+ * An iPhone with iOS 27.0.1 sends one 0x2b in place of each such pair. It is not in CDC 1.2; what it means is taken from
+ * where it comes: 10 bytes of data, 00 01, then ff ff ff ff 00 00 00 00, or all zero in place of "disconnected" and speed
+ * 0. Its last 2 bytes come as a packet of their own, which has to be read, too. */
 static int ncm_link_take(struct ncm_link *l, const uint8_t *b, unsigned len)
 {
+    int both = l->both;
+    l->both = 0;
+    if (len < 8)
+        return both && l->connected;
+    if (len >= 16 && b[1] == 0x2b) {
+        l->both = 1;
+        l->connected = (b[10] | b[11] | b[12] | b[13]) != 0;
+        l->down = l->up = 0;
+        return 0;
+    }
     if (len >= 8 && b[1] == 0x00) {
         l->connected = (b[2] | b[3] << 8) != 0;
         if (!l->connected)
@@ -2467,6 +2687,15 @@ static void set_mode_asked(int asked)
     pthread_mutex_unlock(&g_mx);
 }
 
+/* An open long after a hang: nobody waited for it, so its time says nothing. */
+static void rec_late(void)
+{
+    pthread_mutex_lock(&g_rec_lock);
+    if (g_rec.at[USB_REC_DATA] && now_ms() - g_rec.at[USB_REC_DATA] > REC_LATE_MS)
+        memset(&g_rec, 0, sizeof(g_rec));
+    pthread_mutex_unlock(&g_rec_lock);
+}
+
 struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), struct cp_usb_ncm **ncm)
 {
     usbd_device_instance_t in, skip, scanned;
@@ -2477,6 +2706,8 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
     if (ncm)
         *ncm = NULL;
     g_cancelled = cancelled;   /* the session's writes give up on Disconnect too (out_wait) */
+    early_wait();
+    rec_late();
     /* Right after boot io-usb may not be up yet (ENOENT): keep trying until
      * the deadline. */
     while (conn_get() != 0) {
@@ -2493,19 +2724,19 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
     }
     memset(&skip, 0, sizeof(skip));
     memset(&scanned, 0, sizeof(scanned));
-    if (repower_port(&step, cancelled) != 0) {
+    if (early_back(&step, cancelled) != 0 || repower_port(&step, cancelled) != 0) {
         conn_put();
         return NULL;
     }
     if (step && deadline_ms < now_ms() + AFTER_RESTART_MS)
         deadline_ms = now_ms() + AFTER_RESTART_MS;
     /* The last session ended that way and the phone did not come back. Not on an empty port (wait_plugged). */
-    if (step < 2 && !g_down && cp_usb_qnx_dead() && still_dead() && wait_plugged(deadline_ms, cancelled) != 0) {
+    if (step < 2 && !g_down && link_is_dead() && still_dead() && wait_plugged(deadline_ms, cancelled) != 0) {
         LOGE(TAG, "no iPhone on USB: the one the USB link died with was unplugged");
         conn_put();
         return NULL;
     }
-    if (step < 2 && (g_down || (cp_usb_qnx_dead() && still_dead()))) {
+    if (step < 2 && (g_down || (link_is_dead() && still_dead()))) {
         if (recover_usb(&step, cancelled) != 0) {
             conn_put();
             return NULL;
@@ -2531,6 +2762,10 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
         }
         if (skipping && (!table_has(&skip) || now_ms() - skip_since > 5000))
             skipping = 0;    /* the skipped instance is gone (or 5 s passed): look at all */
+        /* It left and is listed again, after the CarPlay mode request above all: with the same path, devno and
+         * generation, but looked at at once. The 3 s below are for a phone that stays as it was. */
+        if (have_scanned && !table_has(&scanned))
+            have_scanned = 0;
         listed = pick_phone(&in, skipping ? &skip : NULL);
         if (!listed) {
             busy_since = 0;    /* unplugged while held: a later EBUSY starts a new run */
@@ -2587,6 +2822,7 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
                         continue;
                     }
                 }
+                cp_usb_qnx_mark(USB_REC_LISTED);
                 scanned = in;
                 have_scanned = 1;
                 scanned_at = now_ms();
@@ -2638,6 +2874,7 @@ struct cp_usb *cp_usb_qnx_open(int64_t deadline_ms, int (*cancelled)(void), stru
                     u = finish_open(q, &best, dd, ncm);
                     if (u || !g_open_hung || step == 2) {
                         if (u) {
+                            cp_usb_qnx_mark(USB_REC_OPENED);
                             cp_ehci_log("at the start");    /* what a good one looks like */
                             g_urb_errors = 0;
                             pthread_mutex_lock(&g_mx);
@@ -2738,16 +2975,34 @@ int cp_usb_qnx_dead(void)
 {
     int d;
     pthread_mutex_lock(&g_mx);
-    d = g_dead;
+    d = g_dead || early_away();
     pthread_mutex_unlock(&g_mx);
     return d;
+}
+
+int cp_usb_qnx_hung(void)
+{
+    int h;
+    pthread_mutex_lock(&g_mx);
+    h = g_dead || g_hung;
+    pthread_mutex_unlock(&g_mx);
+    return h;
+}
+
+void cp_usb_qnx_hung_over(void)
+{
+    pthread_mutex_lock(&g_mx);
+    g_hung = 0;
+    if (g_early == EARLY_ON)
+        g_early = EARLY_NONE;
+    pthread_mutex_unlock(&g_mx);
 }
 
 int cp_usb_qnx_forget_unplugged(void)
 {
     int i, gone;
     pthread_mutex_lock(&g_mx);
-    gone = g_dead && g_replug_empty;
+    gone = g_dead && g_replug_empty && !early_away();
     pthread_mutex_unlock(&g_mx);
     if (!gone || port_empty())
         return 0;
@@ -2773,7 +3028,7 @@ int cp_usb_qnx_replug_unseen(void)
     int dead, empty, c;
     int64_t since, now;
     pthread_mutex_lock(&g_mx);
-    dead = g_dead;
+    dead = g_dead && !early_away();      /* our own switching empties the port, too */
     if (!dead) {
         g_replug_empty = 0;
         g_replug_since = 0;
@@ -2826,6 +3081,8 @@ int cp_usb_qnx_apple_present(void)
     for (i = 0; i < g_ninst; i++)
         if (IS_IPHONE(g_inst[i].ident.vendor, g_inst[i].ident.device))
             n++;
+    if (early_away())                    /* still plugged in, as far as we know */
+        n++;
     pthread_mutex_unlock(&g_mx);
     return n > 0;
 }
@@ -2860,6 +3117,24 @@ int cp_usb_qnx_apple_present(void)
 int cp_usb_qnx_dead(void)
 {
     return 0;
+}
+
+int cp_usb_qnx_hung(void)
+{
+    return 0;
+}
+
+void cp_usb_qnx_hung_over(void)
+{
+}
+
+void cp_usb_qnx_closed(void)
+{
+}
+
+void cp_usb_qnx_mark(enum usb_rec_step step)
+{
+    (void)step;
 }
 
 int cp_usb_qnx_forget_unplugged(void)

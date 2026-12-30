@@ -108,6 +108,7 @@ int usb_iphone_open(const char *udid, const char *state_dir, int timeout_ms, str
             ret = USB_IPHONE_ERR_DENIED;
         goto fail_usb;
     }
+    cp_usb_qnx_mark(USB_REC_CARKIT);
     snprintf(out->udid, sizeof(out->udid), "%s", l->phone.udid);
     if (udid && udid[0] && strcmp(udid, out->udid) != 0)
         LOGW(TAG, "asked for another iPhone, using the first on USB");
@@ -143,6 +144,7 @@ void usb_iphone_close(struct usb_iphone *u)
     cp_net_stop(l->net);
     l->ncm->free(l->ncm);
     l->usb->free(l->usb);
+    cp_usb_qnx_closed();                 /* after a hang: the port off and on, while the session is still ending */
     free(l);
     memset(u, 0, sizeof(*u));
 }

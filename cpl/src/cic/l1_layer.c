@@ -714,6 +714,13 @@ static void handback_locked(const char *why)
              L1S.rflips, L1S.rflip_gf, L1S.reg_fixes, L1S.ruf_timeouts);
 }
 
+static void (*g_take_hook)(void);
+
+void l1_on_take(void (*hook)(void))
+{
+    g_take_hook = hook;
+}
+
 static int take_locked(const char *why)
 {
     int rc;
@@ -751,6 +758,8 @@ static int take_locked(const char *why)
     LOGI(TAG, "L1 taken (%s): capture unbound, front surface sid %u, update rc %d, colour %s range (ycc 0x%08x); "
               "take %lu",
          why, L1S.s[L1S.front].info.sid, rc, ycc_full(L1S.ycc) ? "full" : "limited", (unsigned)L1S.ycc, L1S.takes);
+    if (g_take_hook)
+        g_take_hook();
     return 0;
 }
 

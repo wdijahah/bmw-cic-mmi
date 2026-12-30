@@ -115,6 +115,8 @@ uint32_t l1_fmt(void);
 /* Plugin (HMI thread): it shows its own list and wants L1 on screen. 0 taken (or 1: blocked or paused,
  * taken later by itself), -1 the unbind failed (the route fails). */
 int l1_take(void);
+/* Called each time L1 was taken, with our lock held: it must return at once and call nothing here. */
+void l1_on_take(void (*hook)(void));
 /* Plugin or route: the screen goes back; also every exit path. Idempotent. */
 void l1_handback(const char *why);
 /* The first picture without the plugin: its next job on the HMI thread, which would show the list {CPL_L1_CID_NONE} and

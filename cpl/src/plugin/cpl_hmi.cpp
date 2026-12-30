@@ -3118,9 +3118,9 @@ static volatile int g_ao_ahead = 0;       /* ao_trigger started libcicplay's ses
 static volatile int g_prep_stop = 0;      /* the steps run ahead of Connect (prep_thread): the next one is left out */
 static volatile int g_ao_need_unplug = 0; /* a session ran: wait until the phone is seen unplugged */
 /* USB hung in a session that had shown its picture: ao_thread connects again once, whatever Auto-open says (libcicplay
- * restarts io-usb in that Connect). Connect or Disconnect ends the wish. */
+ * gets USB going, as the session ends and in that Connect). Connect or Disconnect ends the wish. */
 static volatile int g_usb_again = 0;
-static volatile int g_usb_agains = 0;     /* such reconnects in a row (CPL_USB_AGAIN_OK_MS) */
+static volatile int g_usb_agains = 0;     /* such reconnects in a row (CPL_USB_AGAIN_OK_MS), 0 with a Connect the user pressed */
 static volatile long g_usb_again_ms = 0;
 /* The Wi-Fi dongle was unplugged in a session (not Disconnect): once it is back within CPL_DONGLE_AGAIN_MS and has
  * stayed CPL_DONGLE_SETTLE_MS (it re-enumerates while it starts), ao_thread connects again, whatever Auto-open says.
@@ -3874,6 +3874,7 @@ static int do_connect(void* app, int automatic) {
         return 0;
     }
     ahead = ao_ahead_claim() && ahead;
+    if (!automatic) g_usb_agains = 0;
     g_usb_again = 0; g_dongle_again = 0; g_wl_again = 0; g_bye = 0;
     clamp_user();
     if (!load_lib(app)) { if (automatic) ao_cancel("auto-open: libcicplay not loaded"); return 0; }
@@ -6867,11 +6868,12 @@ static void hmi_ao_loop(volatile int* quit_flag) {
             if (g_ao_need_unplug && !g_cp_polling && !g_cp_present()) { g_ao_need_unplug = 0; clog("auto-open: iPhone unplugged"); }
             ao_take(&pending);
         }
-        /* After a USB hang. Tried each second while the old picture is still closing, then given up. */
+        /* After a USB hang: CPL_USB_AGAIN_REST_MS after the session, or the usual cooldown while its display is still
+           closing. Tried each second from then on, then given up. */
         if (g_usb_again && !g_cp_polling && !g_ao_running) {
             unsigned long since = (unsigned long)(mono_ms() - g_usb_again_ms);
             if (since > (unsigned long)CPL_USB_AGAIN_GIVE_UP_MS) { g_usb_again = 0; clog("USB hang: not reconnected, press Connect"); }
-            else if (since >= (unsigned long)CPL_AUTO_COOLDOWN_MS) {
+            else if (since >= (unsigned long)(auto_busy_control() || close_left() ? CPL_AUTO_COOLDOWN_MS : CPL_USB_AGAIN_REST_MS)) {
                 ao_trigger();
                 if (g_ao_running) { g_usb_again = 0; ++g_usb_agains; clog("USB hang: connecting again"); }
             }

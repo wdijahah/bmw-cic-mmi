@@ -144,9 +144,12 @@
 #define CPL_USB_AGAIN_MAX                                                      \
   3 /* automatic Connects after a USB hang, in a row */
 #define CPL_USB_AGAIN_OK_MS                                                    \
-  300000 /* a session that ended this long after its first picture: the count \
-            starts again */
+  60000 /* a session that ended this long after its first picture: the count   \
+           starts again. So does a Connect the user pressed */
 #define CPL_USB_AGAIN_GIVE_UP_MS 30000
+/* After a hang: this long after the session's end, once its display is closed (its L1 surfaces are freed 2.3 to 2.6 s
+ * after it). The port was switched as the session ended, and the phone is not back before about 5 s. */
+#define CPL_USB_AGAIN_REST_MS 3000
 /* Clamp R on after the session it ended: the automatic Connect is given up this long after (the old session's close
  * and the cooldown come first). */
 #define CPL_CLAMP_AGAIN_GIVE_UP_MS 60000

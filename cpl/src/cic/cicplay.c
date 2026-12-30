@@ -77,6 +77,7 @@
 #include "usb_iphone.h"
 #include "video.h"
 #include "rgb_mailbox.h"
+#include "l1_layer.h"
 #include "usb_qnx.h"
 #include "usb_rtl8821cu_qnx.h"
 #include "voice_qnx.h"
@@ -2104,6 +2105,11 @@ static void cpu_log(const struct cpu_mark *a, const struct cpu_mark *b)
 
 /* ---------------- worker ---------------- */
 int cicplay_stopping(void);
+static void on_l1_take(void)
+{
+    cp_usb_qnx_mark(USB_REC_PICTURE);    /* only after a USB hang */
+}
+
 static void on_usb_restart(int up);
 static void *worker(void *arg)
 {
@@ -2256,6 +2262,8 @@ static void *worker(void *arg)
     if (cp_usb_qnx_dead() && cp_rtl_qnx_present())
         (void)cp_usb_qnx_forget_unplugged();
     wireless = !cp_usb_qnx_dead() && !cp_usb_qnx_apple_present() && cp_rtl_qnx_probe(400);
+    if (wireless)
+        cp_usb_qnx_hung_over();
     pthread_mutex_lock(&g_lock);
     g_wireless_mode = wireless;
     g_bt_peer[0] = '\0';
@@ -2399,6 +2407,7 @@ static void *worker(void *arg)
     } else {
         status(cp_usb_qnx_dead() ? CPL_MSG_USB_RESTARTING : CPL_MSG_CONNECT_USB);
         cp_usb_qnx_on_restart(on_usb_restart);
+        l1_on_take(on_l1_take);
         int urc = usb_iphone_open(NULL, CPL_STATE_DIR, 30000, &usb);
         if (urc < 0) {
             int denied = urc == USB_IPHONE_ERR_DENIED;
@@ -2970,8 +2979,9 @@ int cicplay_arrivals(void) { return (int)g_arrivals; }
 int cicplay_apple_present(void) { return cp_usb_qnx_apple_present() || cp_rtl_qnx_ready(); }
 /* 1 if an Apple phone is attached by cable now (the dongle not counted): a Connect now goes wired. */
 int cicplay_wired_present(void) { return cp_usb_qnx_apple_present(); }
-/* 1 if USB hung in the last session: the next Connect restarts io-usb first. CPPlugin then connects again by itself. */
-int cicplay_usb_hung(void) { return cp_usb_qnx_dead(); }
+/* 1 if USB hung in the last session: the port is switched off and on as it ends, and the next Connect waits for the
+ * phone. CPPlugin makes that Connect by itself. */
+int cicplay_usb_hung(void) { return cp_usb_qnx_hung(); }
 /* After such an end, 1 once when the phone was unplugged and plugged in again without io-usb reporting either: CPPlugin
  * then connects (the open switches the port off and on). Polled about once a second while no session runs. */
 int cicplay_usb_replug_unseen(void) { return cp_usb_qnx_replug_unseen(); }
