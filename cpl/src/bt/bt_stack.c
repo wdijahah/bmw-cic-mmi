@@ -36,6 +36,7 @@
 #define HCI_OP_IO_CAP_REPLY 0x042bu
 #define HCI_OP_USER_CFM_REPLY 0x042cu
 #define HCI_OP_USER_CFM_NEG_REPLY 0x042du
+#define HCI_OP_IO_CAP_NEG_REPLY 0x0434u
 #define HCI_OP_PIN_CODE_NEG_REPLY 0x040eu
 #define HCI_OP_WRITE_DEF_LINK_POLICY 0x080fu
 #define HCI_OP_SET_EVENT_MASK 0x0c01u
@@ -84,6 +85,17 @@ static const uint8_t CARPLAY_EIR_UUID_LE[16] = {
 #define ASKED_FOR_MS 60000     /* "connect this phone" and "add a phone" wait this long for the stack to start */
 #define ADD_FOR_MS 120000      /* "add a phone": the known phones are kept out this long for a new one to pair */
 #define CONFIRM_MS 30000       /* the pairing code waits this long for Yes or No on the screen, then it is No */
+/* Pairing window, for when no screen asks for the code (bt_phones_pairing_ui off: pairing is Just Works, so anyone in
+ * range could pair and ask iAP2 for the Wi-Fi passphrase). A new phone may then pair only this long after
+ * bt_stack_open(), or while "add a phone" runs. Outside it inquiry scan is off (not discoverable), page scan stays on so
+ * bonded phones still connect with their key, and a new pairing gets "Pairing Not Allowed". With the code on the screen
+ * nothing changes: the user confirms every new phone. */
+#ifndef PAIR_WINDOW_MS
+#define PAIR_WINDOW_MS 180000
+#endif
+#define HCI_SCAN_PAGE 0x02u
+#define HCI_SCAN_INQUIRY_PAGE 0x03u
+#define HCI_ERR_PAIRING_NOT_ALLOWED 0x18u
 
 /* Secure Simple Pairing: IO capabilities and link key types */
 #define IO_DISPLAY_YES_NO 0x01u
@@ -182,6 +194,13 @@ struct bt_stack {
     char cfm_name[BT_PHONE_NAME];
     int64_t cfm_until;
     int cfm_refused;     /* we said No (or nobody answered) on this link: its failure does not cost the phone's bond */
+
+    /* Pairing window without the code (PAIR_WINDOW_MS), under lock. */
+    int64_t pair_until;  /* Just Works pairing is let in until then; 0: closed */
+    uint8_t pair_peer[6]; /* the phone let in at its IO Capability: it may finish after the window closes */
+    int pair_peer_set;
+    int scan_page_only;  /* inquiry scan is off: the window closed with no screen to ask */
+    int ready_scan;      /* bt_stack_open() ran: scan enable is ours to change */
 
     /* Held for all of the above: the event and ACL threads, and whoever writes to the RFCOMM stream. Recursive: an
      * incoming frame's answer is sent from inside its handler. It also keeps ACL writes one at a time. */
@@ -393,6 +412,18 @@ static void bond_drop_locked(struct bt_stack *bt, const uint8_t addr[6])
     memmove(b, b + 1, (size_t)(bt->nbonds - 1 - idx) * sizeof(*b));
     bt->nbonds--;
     bonds_save_locked(bt);
+}
+
+/* Without the code on the screen (asks off): may the phone at addr (MSB first) pair now? While the pairing window is
+ * open, while "add a phone" runs, or to finish the pairing it let in. */
+static int just_works_allowed_locked(const struct bt_stack *bt, const uint8_t addr[6])
+{
+    int64_t now = mono_ms();
+    if (bt->pair_until && now < bt->pair_until)
+        return 1;
+    if (bt->add && bt->add_until && now < bt->add_until)
+        return 1;
+    return bt->pair_peer_set && memcmp(bt->pair_peer, addr, 6) == 0;
 }
 
 /* The order the phones are called in: the one picked by hand, the main phone, those that have run CarPlay (the last one
@@ -791,6 +822,9 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
         uint16_t handle = le16(p + 1) & 0x0fffu;
         LOGI(TAG, "BT ACL disconnected handle=0x%04x reason=0x%02x", (unsigned)handle,
              (unsigned)p[3]);
+        pthread_mutex_lock(&bt->lock);
+        bt->pair_peer_set = 0; /* a pairing cut off by the link going does not stay let in */
+        pthread_mutex_unlock(&bt->lock);
         if (bt->connected && handle == bt->acl_handle) {
             int next = bt->move_on || (bt->outgoing && !bt->served); /* we called it and nothing came of it */
             int again = bt->relink;
@@ -867,15 +901,32 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
             bt->cfm_wait = 0; /* the phone said No, or gave up, while the code was on the screen */
             LOGI(TAG, "pairing: ended before the code was answered on the screen");
         }
+        bt->pair_peer_set = 0; /* this pairing is over: a new one needs the window again */
         pthread_mutex_unlock(&bt->lock);
         if (p[0] == 0)
             LOGI(TAG, "pairing complete");
         else
             LOGW(TAG, "pairing failed (status=0x%02x)", (unsigned)p[0]);
     } else if (code == HCI_EVT_IO_CAP_REQ && plen >= 6) {
+        uint8_t p_msb[6];
+        bd_from_le(p, p_msb);
         pthread_mutex_lock(&bt->lock);
         int asks = bt->asks;
+        int allowed = asks || just_works_allowed_locked(bt, p_msb);
+        if (!asks && allowed) {
+            memcpy(bt->pair_peer, p_msb, 6);
+            bt->pair_peer_set = 1;
+        }
         pthread_mutex_unlock(&bt->lock);
+        if (!allowed) {
+            LOGW(TAG, "pairing refused: no code on the screen and the pairing window is closed "
+                      "(restart CarPlay or use \"add a phone\" to pair a new phone)");
+            uint8_t neg[7];
+            memcpy(neg, p, 6);
+            neg[6] = HCI_ERR_PAIRING_NOT_ALLOWED;
+            (void)hci_send_cmd(bt, HCI_OP_IO_CAP_NEG_REPLY, neg, sizeof(neg));
+            return;
+        }
         uint8_t reply[9];
         memcpy(reply, p, 6);
         if (asks) { /* numeric comparison: both sides show a code, the user confirms it on both */
@@ -905,10 +956,14 @@ static void handle_hci_event(struct bt_stack *bt, const uint8_t *evt, size_t len
             snprintf(bt->cfm_name, sizeof(bt->cfm_name), "%s", b ? b->name : "");
             bt->cfm_until = mono_ms() + (bt->cfg.confirm_ms > 0 ? bt->cfg.confirm_ms : CONFIRM_MS);
         }
+        int jw_allowed = !asks && just_works_allowed_locked(bt, p_msb);
         pthread_mutex_unlock(&bt->lock);
-        if (!asks) {
+        if (!asks && jw_allowed) {
             LOGI(TAG, "pairing: confirmed");
             (void)hci_send_cmd(bt, HCI_OP_USER_CFM_REPLY, p, 6);
+        } else if (!asks) {
+            LOGW(TAG, "pairing confirmation refused: no code on the screen and the pairing window is closed");
+            (void)hci_send_cmd(bt, HCI_OP_USER_CFM_NEG_REPLY, p, 6);
         } else if (no_display) { /* Just Works: no code to compare, so anyone in range could pair */
             LOGW(TAG, "pairing refused: the device cannot show a code");
             bt->cfm_refused = 1;
@@ -1102,6 +1157,30 @@ static void add_tick(struct bt_stack *bt)
     }
 }
 
+/* Without the code on the screen, the car is discoverable only while a new phone may pair (just_works_allowed): page
+ * scan only once that ends, inquiry scan back on when "add a phone" runs or the code can be shown again. Sent without
+ * waiting for the answer: this runs on the event thread that would deliver it. */
+static void pair_window_tick(struct bt_stack *bt)
+{
+    pthread_mutex_lock(&bt->lock);
+    int64_t now = mono_ms();
+    if (bt->pair_until && now >= bt->pair_until)
+        bt->pair_until = 0;
+    int open = bt->asks || bt->pair_until || (bt->add && bt->add_until && now < bt->add_until);
+    int change = bt->ready_scan && open == bt->scan_page_only;
+    if (change)
+        bt->scan_page_only = !open;
+    pthread_mutex_unlock(&bt->lock);
+    if (!change)
+        return;
+    uint8_t scan = open ? HCI_SCAN_INQUIRY_PAGE : HCI_SCAN_PAGE;
+    (void)hci_send_cmd(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1);
+    if (open)
+        LOGI(TAG, "discoverable again: a new phone may pair");
+    else
+        LOGI(TAG, "pairing window closed (no code on the screen): not discoverable, only bonded phones can connect");
+}
+
 static void *evt_thread_main(void *arg)
 {
     struct bt_stack *bt = arg;
@@ -1118,6 +1197,7 @@ static void *evt_thread_main(void *arg)
         iap2_open_tick(bt);
         confirm_tick(bt);
         add_tick(bt);
+        pair_window_tick(bt);
         if (bt->page_at && !bt->stop && !bt->recall_off && mono_ms() >= bt->page_at) {
             bt->page_at = 0;
             (void)bt_stack_page_bonded(bt, bt->page_force);
@@ -1152,12 +1232,23 @@ static void *acl_thread_main(void *arg)
     return NULL;
 }
 
-/* Inquiry + Page scan enabled so iPhones can discover & pair. */
+/* Inquiry + Page scan enabled so iPhones can discover & pair. Without the code on the screen, for PAIR_WINDOW_MS
+ * (pair_window_tick ends it). */
 void bt_stack_open(struct bt_stack *bt)
 {
-    uint8_t scan = 0x03, rp[16];
-    if (bt)
-        (void)hci_cmd_sync(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1, rp, sizeof(rp), 2000);
+    uint8_t scan = HCI_SCAN_INQUIRY_PAGE, rp[16];
+    if (!bt)
+        return;
+    pthread_mutex_lock(&bt->lock);
+    bt->pair_until = mono_ms() + PAIR_WINDOW_MS;
+    bt->pair_peer_set = 0;
+    bt->scan_page_only = 0;
+    bt->ready_scan = 1;
+    int asks = bt->asks;
+    pthread_mutex_unlock(&bt->lock);
+    (void)hci_cmd_sync(bt, HCI_OP_WRITE_SCAN_ENABLE, &scan, 1, rp, sizeof(rp), 2000);
+    if (!asks)
+        LOGI(TAG, "no code on the screen: new phones can pair for %d s", PAIR_WINDOW_MS / 1000);
 }
 
 static int hci_init_controller(struct bt_stack *bt)
