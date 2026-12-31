@@ -59,6 +59,23 @@
 #define T_EXTRACT_FS0 "Extract FS0" /* also the title of its screen */
 #define T_CLEAR_PAIRING "Clear paired phones" /* with CarPlay on the CIC; also the title of its question */
 
+#define T_DUMPS "Delete crash dumps" /* with BMW's crash dumps on the CIC; also the title of its screens */
+
+/* Delete crash dumps: its question (Back first) and what follows */
+#define T_DUMPS_COUNT "%d file%s, %llu.%d MB" /* under the title; %s: T_S unless one */
+#define T_S "s"
+#define T_DUMPS_HINT "Left by BMW programs. The CIC does not need them." /* under the rows */
+#define T_DUMPS_HINT_ERR "The log copy failed, they may not be on the stick." /* there instead then */
+#define T_DELETE "Delete"
+#define T_DUMPS_WAIT "Logs are still being copied" /* and T_DUMPS_WAIT_NEXT: nothing deleted yet */
+#define T_DUMPS_WAIT_NEXT "Try again when the copy is done"
+#define T_DELETING "Deleting..."
+#define T_DUMPS_OF "%d of %d files"
+#define T_DUMPS_DONE "%d file%s deleted"
+#define T_DUMPS_FREE "%ld MB free now"
+#define T_DUMPS_LEFT "Some files cannot be deleted"
+#define T_DUMPS_DISK "Hard disk error"
+
 /* Clear paired phones' question (Back first), and what it may say before Config comes back */
 #define T_CLEAR "Clear"
 #define T_PAIRING_NONE "No paired phones on the CIC"

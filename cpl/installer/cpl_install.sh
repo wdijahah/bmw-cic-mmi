@@ -1,7 +1,8 @@
 # CPPlugin (CarPlay) installer, sourced by the stick's copie_scr.sh. It shares that script's shell: $USB, $PLUG,
 # $V (dspload, for byte compares and the DSP image), inst (copy if different, verify, atomic rename), flush and
 # CHANGED (1 when anything was installed; copie_scr.sh then reboots once). An error stops the rest of this part
-# (CPL_INSTALL_STOPPED, CPL_FAILED=1). prog "<pct> <text>" reports each step (copie_scr.sh's: the install menu's bar).
+# (CPL_INSTALL_STOPPED, CPL_FAILED=1; CPL_STOP: what the screen says then, if not the general line). prog "<pct> <text>"
+# reports each step (copie_scr.sh's: the install menu's bar).
 #
 #   HDD   /mnt/hbdebug/cpl         : auxsrc, libcicplay.so, CPPlugin.xml, mfi/certificate.p7b + identity.pk8 (from the stick's MFI/)
 #   HDD   /mnt/hbdebug/cpl/icons   : OEM exit icon PNGs + optional label.txt (from the stick's ICONS/, if present)
@@ -263,6 +264,7 @@ cpl_hdd_check() {
     fi
     if [ "$NEEDKB" -gt 0 ] && [ "$FREEKB" -lt "$NEEDKB" ]; then
         echo "CPL_HDD_FULL /mnt/hbdebug: $FREEKB KB free, needs $NEEDKB KB. This install stopped before writing anything to the CIC."
+        cpl_full_dumps
         rm -f /tmp/cpl_dsp.bin
         return 1
     fi
@@ -556,9 +558,8 @@ cpl_free_kb() {
 }
 
 # cpl_no_space MKDIR_ERROR: when a folder on /mnt/hbdebug could not be made for lack of space, says which lack in the
-# log (the screen keeps the general stop line). df -k counts free blocks only: a
-# file system with blocks free but no free inode (or a damaged one) gives "No space left on device" on every new file
-# while df shows plenty free.
+# log (and on the screen only that it is full: cpl_full_dumps). df -k counts free blocks only: a file system with blocks
+# free but no free inode (or a damaged one) gives "No space left on device" on every new file while df shows plenty free.
 cpl_no_space() {
     case "$1" in *"No space left"*) ;; *) return 0 ;; esac
     cpl_free_kb /mnt/hbdebug
@@ -569,7 +570,21 @@ cpl_no_space() {
     else
         echo "CPL_HDD_FULL /mnt/hbdebug: ${FREEKB:-an unknown number of} KB free. This install stopped before" \
             "writing anything to the CIC."
+        cpl_full_dumps
     fi
+}
+
+# /mnt/hbdebug is full: with BMW's crash dumps on it, the log and the screen say where to delete them.
+cpl_full_dumps() {
+    for F in /mnt/hbdebug/core/*.core; do
+        [ -f "$F" ] || continue
+        # the menu keeps this one then
+        [ "${F##*/}" = HmiMain.core ] && [ -f /mnt/hbdebug/cpl/autostart.run ] && continue
+        echo "CPL_HDD_CRASH_DUMPS /mnt/hbdebug/core holds BMW's crash dumps. The install menu can delete them:" \
+            "Config, Delete crash dumps."
+        CPL_STOP="CIC HARD DISK FULL - CONFIG, DELETE CRASH DUMPS"
+        return 0
+    done
 }
 
 # SZKB: size of the file $1 in KB, rounded up (from ls -l); empty when unknown.
@@ -582,7 +597,8 @@ cpl_size_kb() {
 
 # Logs of the CarPlay that ran since the last install, each collection in its own folder CPLOGS/<n>/, the first
 # free of 1..30. In it: the system log first (it keeps only the last minutes), a copy of BMW's crash dumps
-# and reset logs (/mnt/hbdebug/core, left on the car), then the CarPlay logs, moved (deleted from the car).
+# and reset logs (/mnt/hbdebug/core, left on the car; one that an earlier folder on the stick already has, byte for
+# byte, is only named in the log), then the CarPlay logs, moved (deleted from the car).
 # No arithmetic (the CIC has no expr): n from a fixed list.
 cpl_logs() {
     [ -d "$USB/CPLOGS" ] || mkdir "$USB/CPLOGS" || {
@@ -601,11 +617,21 @@ cpl_logs() {
     fi
     echo "LOGS -> CPLOGS/${L##*/}"
     sloginfo >"$L/slog.txt" 2>&1 && echo "LOG_SLOG" || echo "LOG_SLOG_FAILED"
+    HAD=
+    for N in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+        [ -d "$USB/CPLOGS/$N/core" ] && HAD="$HAD $N"
+    done
     if [ -d /mnt/hbdebug/core ] && mkdir "$L/core"; then
         ls -l /mnt/hbdebug/core >"$L/core/ls.txt" 2>&1
         for F in /mnt/hbdebug/core/*; do
             [ -f "$F" ] || continue
-            cp "$F" "$L/core/" && echo "LOG_CORE_COPIED ${F##*/}" || echo "LOG_CORE_COPY_FAILED ${F##*/}"
+            B=${F##*/}
+            for N in $HAD; do
+                [ -f "$USB/CPLOGS/$N/core/$B" ] && "$V" verify "$F" "$USB/CPLOGS/$N/core/$B" || continue
+                echo "LOG_CORE_ON_STICK $B (CPLOGS/$N/core)"
+                continue 2
+            done
+            cp "$F" "$L/core/" && echo "LOG_CORE_COPIED $B" || echo "LOG_CORE_COPY_FAILED $B"
         done
     fi
     for F in "$CDIR"/logs/*; do

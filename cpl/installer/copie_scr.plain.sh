@@ -73,6 +73,7 @@ cp "$PAY/dspload" "$V" && chmod 755 "$V" || {
 }
 CHANGED=0
 CPL_FAILED=0
+CPL_STOP=
 # inst SRC DST MODE: copy only if different, verify, atomic rename
 inst() {
     if "$V" verify "$2" "$1"; then
@@ -108,7 +109,7 @@ inst() {
 
 flush
 if [ "$CPL_FAILED" = 1 ]; then
-    prog "ERR CARPLAY INSTALL STOPPED - SEE CPLINSTALL.TXT"
+    prog "ERR ${CPL_STOP:-CARPLAY INSTALL STOPPED - SEE CPLINSTALL.TXT}"
 elif [ "$CHANGED" = 1 ]; then
     prog "100 CARPLAY INSTALLED"
 else

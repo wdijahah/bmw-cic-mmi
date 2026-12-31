@@ -99,9 +99,24 @@ LD_LIBRARY_PATH=/usr/lib:/lib:/lib/dll:/proc/boot:$LD_LIBRARY_PATH "$M" $HAVE $O
 MP=$!
 echo "MENU_STARTED pid $MP"
 
-# The plugins' logs, CIC -> stick (moved: they are deleted on the CIC once copied). The status for the menu goes to
-# $LS: COPYING, then DONE <files> or ERR <files>. The installers then have none left to copy (CarPlay's is told to
-# skip its own collection: CPL_SKIP_LOGS).
+# VH: a plugin's dspload from the stick, for its byte compare ("$VH" verify A B); empty when neither runs here.
+verify_helper() {
+    VH=
+    for H in "$USB/CPL/dspload" "$USB/AAP/dspload"; do
+        [ -f "$H" ] || continue
+        cp "$H" /tmp/inst_verify && chmod 755 /tmp/inst_verify && /tmp/inst_verify verify /tmp/inst_verify "$H" && {
+            VH=/tmp/inst_verify
+            return
+        }
+        rm -f /tmp/inst_verify
+    done
+    echo "LOG_CORE_NO_COMPARE (no dspload: every crash dump is copied)"
+}
+
+# The plugins' logs, CIC -> stick (moved: they are deleted on the CIC once copied). BMW's crash dumps stay on the CIC:
+# one that an earlier folder on the stick already has, byte for byte, is only named in the log. The status for the menu
+# goes to $LS: COPYING, then DONE <files> or ERR <files>. The installers then have none left to copy (CarPlay's is told
+# to skip its own collection: CPL_SKIP_LOGS).
 logs_copy() {
     echo COPYING >"$LS"
     N=0
@@ -120,15 +135,29 @@ logs_copy() {
         else
             echo "LOGS -> CPLOGS/${L##*/}"
             sloginfo >"$L/slog.txt" 2>&1 && echo "LOG_SLOG" || echo "LOG_SLOG_FAILED"
+            HAD=
+            for K in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+                [ -d "$USB/CPLOGS/$K/core" ] && HAD="$HAD $K"
+            done
             if [ -d /mnt/hbdebug/core ] && mkdir "$L/core"; then
                 ls -l /mnt/hbdebug/core >"$L/core/ls.txt" 2>&1
+                VH=
+                [ -n "$HAD" ] && verify_helper
+                [ -n "$VH" ] || HAD=
                 for F in /mnt/hbdebug/core/*; do
                     [ -f "$F" ] || continue
-                    cp "$F" "$L/core/" && echo "LOG_CORE_COPIED ${F##*/}" || {
-                        echo "LOG_CORE_COPY_FAILED ${F##*/}"
+                    B=${F##*/}
+                    for K in $HAD; do
+                        [ -f "$USB/CPLOGS/$K/core/$B" ] && "$VH" verify "$F" "$USB/CPLOGS/$K/core/$B" || continue
+                        echo "LOG_CORE_ON_STICK $B (CPLOGS/$K/core)"
+                        continue 2
+                    done
+                    cp "$F" "$L/core/" && echo "LOG_CORE_COPIED $B" || {
+                        echo "LOG_CORE_COPY_FAILED $B"
                         BAD=1
                     }
                 done
+                rm -f /tmp/inst_verify
             fi
             for F in /mnt/hbdebug/cpl/logs/*; do
                 [ -f "$F" ] || continue

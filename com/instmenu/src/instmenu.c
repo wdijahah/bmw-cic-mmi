@@ -16,6 +16,7 @@
  *                         stick: before the first install only the stick's CPLSET/ is set),
  *                         Clear paired phones (CarPlay installed; asks once more, removes CarPlay's pairings
  *                         and restarts the CIC at once: instmenu_cic.h im_pairing_clear),
+ *                         Delete crash dumps (when BMW's are on the CIC; asks once more: instmenu_cic.h im_dumps_*),
  *                         Extract FS0 (raw copy of the CIC's flash to CICVER/, no restart), Back.
  *                         Close after a toggle that changed the CIC asks Restart now (/tmp/inst_reboot: the launcher
  *                         restarts the CIC) or Later. Every text on the screen but the bottom left line:
@@ -110,6 +111,7 @@ extern int lmgrShowDisplayables(int *cids, int n, int display);
 #define LOGSTATUS "/tmp/inst_logs"
 #define REBOOTF "/tmp/inst_reboot"
 #define CPL_DIR "/mnt/hbdebug/cpl"
+#define CORE_DIR "/mnt/hbdebug/core"
 #define FS0_DEV "/dev/fs0"
 #ifndef IM_VERSION /* the stick's version, given by the build */
 #error "IM_VERSION not defined: build with -DIM_VERSION='\"YYYY.M.D\"'"
@@ -1060,6 +1062,7 @@ static void cic_env_init(im_cic_env *env) {
     memset(env, 0, sizeof *env);
     env->codingtool_path = "/opt/bin/codingtool";
     env->cpl_dir = CPL_DIR;
+    env->core_dir = CORE_DIR;
     env->stick_cplset = g_cplset;
     env->apnnav_path = "/usr/bin/apnnav";
     env->popen_fn = popen;
@@ -1089,8 +1092,10 @@ static char g_off_label[32];
  * first install they are set on the stick, and that install takes them. */
 static void config_menu_build(const im_cic_env *env, int stick_cpl, item *cfg, int *ncfg, screen *s) {
     im_cpl_info info;
+    im_dumps dumps;
     int n = 0;
     im_cpl_read_info(env, &info);
+    im_dumps_count(env, 1, &dumps);
     if (info.on_cic || stick_cpl) {
         cfg[n].label = info.autoopen_on ? T_AUTOOPEN_ON : T_AUTOOPEN_OFF;
         cfg[n++].code = "autoopen";
@@ -1105,6 +1110,7 @@ static void config_menu_build(const im_cic_env *env, int stick_cpl, item *cfg, i
         }
     }
     if (info.on_cic) { cfg[n].label = T_CLEAR_PAIRING; cfg[n++].code = "askpair"; }
+    if (dumps.files) { cfg[n].label = T_DUMPS; cfg[n++].code = "askdumps"; }
     cfg[n].label = T_EXTRACT_FS0; cfg[n++].code = "fs0";
     cfg[n].label = T_BACK;        cfg[n++].code = "back";
     *ncfg = n;
@@ -1165,6 +1171,82 @@ static int run_pairing_clear(knob_t *k, unsigned long *check0) {
         return 0;
     }
     return 1;
+}
+
+/* Delete crash dumps says how many there are and asks once more, Back first. */
+static int dumps_menu_build(const im_cic_env *env, item *it, screen *s) {
+    im_dumps d;
+    int logs, logs_n;
+    im_dumps_count(env, 0, &d);
+    say("dumps: %d files, %llu bytes in %s", d.files, d.bytes, env->core_dir);
+    it[0].label = T_BACK;   it[0].code = "back-dumps";
+    it[1].label = T_DELETE; it[1].code = "deldumps";
+    menu_screen(s, T_DUMPS, it, 2);
+    snprintf(s->sub, sizeof s->sub, T_DUMPS_COUNT, d.files, d.files == 1 ? "" : T_S, d.bytes >> 20, (int)((d.bytes & 0xfffff) * 10 >> 20));
+    logs_read(&logs, &logs_n);
+    im_copy(s->line1, logs == LOGS_ERR ? T_DUMPS_HINT_ERR : T_DUMPS_HINT, sizeof s->line1);
+    return 2;
+}
+
+typedef struct { screen s; knob_t *k; unsigned long *check0, last; int total; } dumps_prog;
+
+static int dumps_step(void *ctx, int removed) {
+    dumps_prog *p = (dumps_prog *)ctx;
+    if (now_ms() - p->last < 400) return 0;
+    p->last = now_ms();
+    if (removed > p->total) p->total = removed;
+    p->s.pct = (int)((long)removed * 100 / p->total);
+    snprintf(p->s.line1, sizeof p->s.line1, T_DUMPS_OF, removed, p->total);
+    show(&p->s);
+    knob_keep(p->k, p->check0);
+    return g_stop || !stick_present();
+}
+
+/* The crash dumps deleted, then how much is free. Not while the launcher copies the logs: it copies the dumps too. */
+static void run_dumps_delete(knob_t *k, unsigned long *check0) {
+    im_cic_env env;
+    im_dumps d;
+    dumps_prog p;
+    screen s;
+    const char *code = "", *why = "";
+    int logs, logs_n, removed = 0, rc;
+    long mb;
+    cic_env_init(&env);
+    memset(&s, 0, sizeof s);
+    s.kind = SCR_MSG;
+    im_copy(s.title, T_DUMPS, sizeof s.title);
+    logs_read(&logs, &logs_n);
+    if (logs == LOGS_COPYING || logs == LOGS_NONE) { /* none: not started yet */
+        say("dumps: the logs are still being copied: nothing deleted");
+        im_copy(s.line1, T_DUMPS_WAIT, sizeof s.line1);
+        im_copy(s.line2, T_DUMPS_WAIT_NEXT, sizeof s.line2);
+        show(&s);
+        hold_muted(k, check0, 4);
+        return;
+    }
+    im_dumps_count(&env, 0, &d);
+    memset(&p, 0, sizeof p);
+    p.s.kind = SCR_PROG;
+    im_copy(p.s.title, T_DUMPS, sizeof p.s.title);
+    im_copy(p.s.sub, T_DELETING, sizeof p.s.sub);
+    p.k = k;
+    p.check0 = check0;
+    p.total = d.files ? d.files : 1;
+    snprintf(p.s.line1, sizeof p.s.line1, T_DUMPS_OF, 0, d.files);
+    show(&p.s);
+    rc = im_dumps_delete(&env, dumps_step, &p, &removed, &code, &why);
+    sync(); /* the space is free once the disk has it */
+    mb = im_free_mb(CORE_DIR);
+    say("dumps: %ld MB free", mb);
+    s.err = rc != 0;
+    snprintf(s.line1, sizeof s.line1, T_DUMPS_DONE, removed, removed == 1 ? "" : T_S);
+    if (rc) {
+        say("ERROR %s: %s", code, why);
+        snprintf(s.line2, sizeof s.line2, "%s (%s)", why, code);
+    }
+    if (mb >= 0) snprintf(rc ? s.line3 : s.line2, sizeof s.line2, T_DUMPS_FREE, mb);
+    show(&s);
+    hold_muted(k, check0, rc ? HOLD_S : 5);
 }
 
 /* What a toggle changed. */
@@ -1456,6 +1538,17 @@ static int run(int has_cpl, int has_aa, int inst_cpl, int inst_aa) {
                 n = ncfg;
                 for (i = 0; i < n; i++)
                     if (!strcmp(cfgv[i].code, "askpair")) keep_sel = i;
+                idle0 = now_ms();
+            } else if (!strcmp(code, "askdumps")) {
+                n = dumps_menu_build(&cenv, askv, &s);
+                items = askv;
+            } else if (!strcmp(code, "back-dumps") || !strcmp(code, "deldumps")) {
+                if (!strcmp(code, "deldumps")) run_dumps_delete(&k, &check0);
+                config_menu_build(&cenv, has_cpl, cfgv, &ncfg, &s); /* back on its row, if there still is one */
+                items = cfgv;
+                n = ncfg;
+                for (i = 0; i < n; i++)
+                    if (!strcmp(cfgv[i].code, "askdumps")) keep_sel = i;
                 idle0 = now_ms();
             } else if (!strcmp(code, "cancel") && changed == TOGGLE_CIC && items != rsv) {
                 n = restart_menu_build(rsv, &s);

@@ -46,6 +46,13 @@ the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTA
   (the Phones list), the wired pair records (`lockdown/`, with their RSA keys), the phones' AirPlay keys, the CIC's
   own AirPlay and screen mirroring identities, and the Wi-Fi password. The MFi identity and the settings stay. Each
   iPhone then pairs again as with a new car: forget the car on it first (Bluetooth, and CarPlay's list of cars).
+- **Delete crash dumps** (shown when there are any): BMW's own programs leave one in `/mnt/hbdebug/core` when they
+  crash, and they pile up there. On some cars they fill the hard disk partition CarPlay goes on, and its install
+  stops with `CPL_HDD_FULL`. Shows how many files there are and how big they are, asks once more (**Back** /
+  **Delete**), deletes the `*.core` files there and nothing else, and says how much is free then. No restart. One stays:
+  `HmiMain.core` while CarPlay's `autostart.run` is there, because by it CarPlay sees that an automatic start crashed.
+  They are not copied to the stick first. With CarPlay on the CIC the log copy takes them, so it does nothing while that
+  runs, and says when that copy failed.
 - **Extract FS0** — raw copy of `/dev/fs0` to `CICVER/` on the stick (no restart).
 
 The switches apply from the next CIC start: **Close** after changing one on the CIC asks **Restart now** or **Later**.
