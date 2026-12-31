@@ -470,60 +470,95 @@ cpl_install() {
             return 1
         }
         COK=1
+        CNEW=
         CGONE=
+        CHAD=
+        [ -f "$CTARGET/CPPlugin.so" ] && CHAD=1
         # One level at a time: the CIC's mkdir -p walks up to /mnt, which fails there.
         [ -d "$PLUG" ] || mkdir "$PLUG" || COK=0
         [ "$COK" = 1 ] && { [ -d "$CTARGET" ] || mkdir "$CTARGET" || COK=0; }
         rm -f "$CTARGET"/.CPPlugin.*.new
-        if [ -f "$CTARGET/CPPlugin.xml" ]; then
-            rm -f "$CTARGET/CPPlugin.xml" && echo "CPL_FLASH_XML_REMOVED"
-        fi
         for S in so manifest; do
             [ "$COK" = 1 ] || break
             "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/cpl_plugin.$S" && continue
-            if cp "/tmp/cpl_plugin.$S" "$CTARGET/.CPPlugin.$S.new" && "$V" verify "$CTARGET/.CPPlugin.$S.new" "/tmp/cpl_plugin.$S"; then
-                chmod 555 "$CTARGET/.CPPlugin.$S.new"
-                mv -f "$CTARGET/.CPPlugin.$S.new" "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/cpl_plugin.$S" || COK=0
-            else
-                # Tight /mnt/EFS_RO NOR flash: remove the old file first so we do not need 2x live space at once,
-                # unless df shows that even then the new one would not fit (no df figure: try anyway).
-                rm -f "$CTARGET/.CPPlugin.$S.new"
-                if [ -f "$CTARGET/CPPlugin.$S" ]; then
-                    cpl_free_kb "$CTARGET"
-                    cpl_size_kb "$CTARGET/CPPlugin.$S"
-                    OLDKB=$SZKB
-                    cpl_size_kb "/tmp/cpl_plugin.$S"
-                    if [ -n "$FREEKB" ] && [ -n "$OLDKB" ] && [ -n "$SZKB" ] && [ $((FREEKB + OLDKB)) -lt "$SZKB" ]; then
-                        echo "CPL_PLUGIN_NO_SPACE CPPlugin.$S (needs $SZKB KB, $FREEKB KB free + $OLDKB KB of the old file; old file kept)"
-                        COK=0
+            NEW="$CTARGET/.CPPlugin.$S.new"
+            if ! cp "/tmp/cpl_plugin.$S" "$NEW" || ! "$V" verify "$NEW" "/tmp/cpl_plugin.$S"; then
+                rm -f "$NEW"
+                COK=0
+                cpl_free_kb "$CTARGET"
+                cpl_size_kb "$CTARGET/CPPlugin.$S"
+                OLDKB=${SZKB:-0}
+                cpl_size_kb "$CTARGET/CPPlugin.xml"
+                OLDKB=$((OLDKB + ${SZKB:-0}))
+                cpl_size_kb "/tmp/cpl_plugin.$S"
+                # Tight /mnt/EFS_RO NOR flash: the old file goes first, so we do not need 2x live space at once. Not when
+                # df shows room for it twice (the flash needs some on top): then something else is wrong. No df figure:
+                # try anyway.
+                if [ ! -f "$CTARGET/CPPlugin.$S" ] || [ "${FREEKB:-0}" -ge $((${SZKB:-1} * 2)) ]; then
+                    echo "CPL_PLUGIN_COPY_FAILED CPPlugin.$S (needs ${SZKB:-?} KB, ${FREEKB:-?} KB free)"
+                elif [ -n "$FREEKB" ] && [ -n "$SZKB" ] && [ $((FREEKB + OLDKB)) -lt "$SZKB" ]; then
+                    echo "CPL_PLUGIN_NO_SPACE CPPlugin.$S (needs $SZKB KB, $FREEKB KB free + $OLDKB KB of the old files; old files kept)"
+                else
+                    echo "CPL_PLUGIN_LOW_SPACE_FALLBACK CPPlugin.$S"
+                    # HmiMain loads what the manifest names, so it goes first and comes back last: a power cut in
+                    # between leaves no plugin, never a cut-off one.
+                    rm -f "$CTARGET/CPPlugin.manifest"
+                    if [ -f "$CTARGET/CPPlugin.manifest" ]; then
+                        echo "CPL_PLUGIN_REMOVE_FAILED CPPlugin.manifest"
                     else
-                        echo "CPL_PLUGIN_LOW_SPACE_FALLBACK CPPlugin.$S"
-                        rm -f "$CTARGET/CPPlugin.$S"
                         CGONE=1
                         flush
-                        cp "/tmp/cpl_plugin.$S" "$CTARGET/CPPlugin.$S" && chmod 555 "$CTARGET/CPPlugin.$S" && "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/cpl_plugin.$S" || COK=0
+                        rm -f "$CTARGET/CPPlugin.xml" "$CTARGET/CPPlugin.$S"
+                        flush
+                        cp "/tmp/cpl_plugin.$S" "$NEW" && "$V" verify "$NEW" "/tmp/cpl_plugin.$S" && COK=1
                     fi
-                else
-                    COK=0
                 fi
             fi
+            [ "$COK" = 1 ] || break
+            chmod 555 "$NEW"
+            if ! mv -f "$NEW" "$CTARGET/CPPlugin.$S"; then
+                COK=0
+            elif "$V" verify "$CTARGET/CPPlugin.$S" "/tmp/cpl_plugin.$S"; then
+                CNEW=1
+            else
+                COK=0
+                CGONE=1
+            fi
         done
+        if [ "$COK" = 1 ]; then
+            # Not before: an older release's manifest names it.
+            if [ -f "$CTARGET/CPPlugin.xml" ]; then
+                rm -f "$CTARGET/CPPlugin.xml" && echo "CPL_FLASH_XML_REMOVED" || echo "CPL_FLASH_XML_REMOVE_FAILED"
+            fi
+        elif [ -n "$CGONE" ]; then
+            rm -f "$CTARGET/CPPlugin.manifest" "$CTARGET/CPPlugin.so"
+        fi
         rm -f "$CTARGET"/.CPPlugin.*.new
         flush
         mount -ur /mnt/EFS_RO || mount -u -r /dev/fs0p3 /mnt/EFS_RO
         flush
         if [ "$COK" != 1 ]; then
-            if [ -n "$CGONE" ]; then
-                echo "CPL_PLUGIN_WRITE_FAILED (plugin removed, reinstall needed)"
+            # A restart only when the plugin HmiMain runs is gone or another one now, or a flash that fails every time
+            # restarts the CIC every time.
+            if [ -z "$CGONE" ]; then
+                echo "CPL_PLUGIN_WRITE_FAILED (nothing removed)"
+                [ -n "$CNEW" ] && CHANGED=1
+            elif [ -f "$CTARGET/CPPlugin.so" ] || [ -f "$CTARGET/CPPlugin.manifest" ]; then
+                echo "CPL_PLUGIN_WRITE_FAILED (not all of it could be removed)"
             else
-                echo "CPL_PLUGIN_WRITE_FAILED (old files left in place)"
+                echo "CPL_PLUGIN_WRITE_FAILED (plugin removed, reinstall needed)"
+                [ -n "$CHAD" ] && CHANGED=1
             fi
             ls -l "$CTARGET"
             rm -f /tmp/cpl_plugin.so /tmp/cpl_plugin.manifest
             return 1
         fi
-        echo CPL_PLUGIN_INSTALLED
-        CHANGED=1
+        if [ -n "$CNEW" ]; then
+            echo CPL_PLUGIN_INSTALLED
+            CHANGED=1
+        else
+            echo CPL_PLUGIN_SAME
+        fi
     else
         echo CPL_PLUGIN_SAME
     fi
@@ -534,8 +569,7 @@ cpl_install() {
             echo "CPL_ALT_DIR_FAIL $ALT"
             continue
         }
-        rm -f "$ALT/CPL/CPPlugin.xml"
-        inst "/tmp/cpl_plugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644
+        inst "/tmp/cpl_plugin.manifest" "$ALT/CPL/CPPlugin.manifest" 644 && rm -f "$ALT/CPL/CPPlugin.xml"
     done
     rm -f /tmp/cpl_plugin.so /tmp/cpl_plugin.manifest
     ls -l "$CTARGET" "$CDIR"
