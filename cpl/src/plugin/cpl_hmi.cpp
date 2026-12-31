@@ -7432,6 +7432,7 @@ static void meta_hmi_bind() {
     h.sleep_ms = &meta_sleep_ms;
     h.now_playing = &cpl_meta_get_now_playing;
     h.audio_ours = &meta_audio_ours;
+    h.icon = g_host.icon;
     cpl_meta_hmi_start(&h);
 }
 #endif

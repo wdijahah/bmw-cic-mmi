@@ -3,7 +3,7 @@
 # CHANGED (1 when anything was installed; copie_scr.sh then reboots once). An error stops the rest of this part
 # (CPL_INSTALL_STOPPED, CPL_FAILED=1). prog "<pct> <text>" reports each step (copie_scr.sh's: the install menu's bar).
 #
-#   HDD   /mnt/hbdebug/cpl         : auxsrc, libcicplay.so, CPPlugin.xml, mfi/certificate.p7b + identity.pk8 (from the stick's MFI/)
+#   HDD   /mnt/hbdebug/cpl         : auxsrc, libcicplay.so, CPPlugin.xml, CPPlugin_images.zip, mfi/certificate.p7b + identity.pk8 (from the stick's MFI/)
 #   HDD   /mnt/hbdebug/cpl/icons   : OEM exit icon PNGs + optional label.txt (from the stick's ICONS/, if present)
 #   HDD   /mnt/hbdebug/cpl         : cicaalive, dspload, h264blob.bin and dvd_dm642_cpl.bin (cpl_dsp below)
 #   flash Plugins/CPL              : CPPlugin.so .manifest
@@ -223,7 +223,8 @@ cpl_hdd_check() {
     [ "$DSP_USE_BLOB" = 1 ] && cpl_need_file "$CPAY/$DSP_SB" "$CDIR/h264blob.bin"
     cpl_need_file /tmp/cpl_dsp.bin "$CDIR/dvd_dm642_cpl.bin"
     cpl_need_file "$CPAY/libcicplay.so" "$CDIR/libcicplay.so"
-    cpl_need_file "$CPAY/CPPlugin.xml" "$CDIR/CPPlugin.xml"
+    cpl_need_file "$CPAY/$XML" "$CDIR/CPPlugin.xml"
+    cpl_need_file "$CPAY/CPPlugin_images.zip" "$CDIR/CPPlugin_images.zip"
     cpl_need_file "$CPAY/auxsrc" "$CDIR/auxsrc"
     MFI="$USB/MFI"
     if [ -f "$MFI/certificate.p7b" ] && [ -f "$MFI/identity.pk8" ]; then
@@ -402,6 +403,9 @@ cpl_install() {
         return 1
     fi
     prog "15 PATCHING DSP"
+    # listicon.on: an icon on CarPlay's entry in CD/Multimedia (README, "CarPlay in the status bar").
+    XML=CPPlugin.xml
+    [ -f "$USB/CPLSET/listicon.on" ] && XML=CPPlugin-listicon.xml
     cpl_hdd_check || return 1
     # One level at a time: the CIC's mkdir -p walks up to /mnt, which fails there.
     for D in "$CDIR" "$CDIR/mfi" "$CDIR/icons" "$CDIR/fw"; do
@@ -416,7 +420,8 @@ cpl_install() {
     cpl_dsp || return 1
     prog "50 COPYING FILES"
     inst "$CPAY/libcicplay.so" "$CDIR/libcicplay.so" 644 || return 1
-    inst "$CPAY/CPPlugin.xml" "$CDIR/CPPlugin.xml" 644 || return 1
+    inst "$CPAY/$XML" "$CDIR/CPPlugin.xml" 644 || return 1
+    inst "$CPAY/CPPlugin_images.zip" "$CDIR/CPPlugin_images.zip" 644 || return 1
     inst "$CPAY/auxsrc" "$CDIR/auxsrc" 755 || return 1
     # The MFi identity, from the stick's MFI/: certificate.p7b and identity.pk8 (the key, PKCS#8 DER).
     MFI="$USB/MFI"
