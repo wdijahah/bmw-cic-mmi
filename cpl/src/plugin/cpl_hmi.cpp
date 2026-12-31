@@ -3878,6 +3878,7 @@ static int do_connect(void* app, int automatic) {
     clamp_user();
     if (!load_lib(app)) { if (automatic) ao_cancel("auto-open: libcicplay not loaded"); return 0; }
     if (g_logs) mkdir(CPL_LOGDIR, 0755);
+    clog(automatic ? "connect: automatic" : "connect: from a button");
     clog_val("connect: native route exports found", rgb_lib());
     int rc = ahead ? 0 : g_cp_start();
     if (ahead) clog("connect: takes over the session started ahead of Connect");
@@ -3976,7 +3977,7 @@ static int g_pos_only = 0;           /* pos_hook() has sent one in this session 
  * listens, and nothing does: pos_ask() asks. The position is in 1/9216000 degree there, and on the map: libcicplay
  * aligns it to the GPS receiver's (CPL_LOC_ALIGN) and falls back to the receiver's own without it. */
 static int g_pos_asn = 0;            /* this CIC runs an Asian program (gps_install) */
-static long g_pos_ask_ms = 0;        /* pos_ask()'s last try */
+static long g_pos_ask_ms = 0;        /* pos_ask()'s last try; when the hook goes in, 30 s before that */
 static int g_pos_ask_said = 0;       /* its outcome + 1, as logged */
 static const long kPosAskMs = 30000; /* no CPos_Position for this long: asked (again); the answer is the current one */
 /* 1/9216000 degree -> CIC units (2^32 = 360 degrees): 2^32 / (360 * 9216000) = 65536 / 50625. */
@@ -6126,10 +6127,11 @@ static int gps_hook(void* self, void* msg) {
     }
     return rc;
 }
-/* HMI thread: has HmiMain ask the navigation for CPos_Position, which then comes at once and at every change. As
- * HmiMain's own CLocationProvider does for CGPS_RawData, without a listener: the property's own request (vtable entry 15,
- * what its first listener would call; sent only while the navigation is up), and pos_hook() sees every message. HmiMain
- * repeats an unanswered request only for a listener, so this is called again by pos_ask_tick(). */
+/* Has HmiMain ask the navigation for CPos_Position, which then comes at once and at every change. As HmiMain's own
+ * CLocationProvider does for CGPS_RawData, without a listener: the property's own request (vtable entry 15, what its
+ * first listener would call; sent only while the navigation is up), and pos_hook() sees every message. HmiMain repeats
+ * an unanswered request only for a listener, so this is called again by pos_ask_tick(), and by nothing else: the
+ * request sets a timer in the current ProcUnit, and from the Connect button it crashed HmiMain every time (#434). */
 typedef void* (*NavGet)(int);
 typedef int (*PropAsk)(void*);
 static unsigned long g_nav_get_sig[2] = {0x2fe62fc6UL, 0xc70d4f22UL};
@@ -6161,13 +6163,17 @@ static void pos_ask(long now) {
             unsigned char* pos = nav ? nav + nav_pos_off() : 0;
             if (!nav) said = 3;
             else if (*(const unsigned long*)pos != b->pos_vtable + 2 * sizeof(unsigned long)) said = 2;
-            else ((PropAsk)ask)(pos);
+            else {
+                if (g_pos_ask_said != 1) { g_pos_ask_said = 1; clog(kSaid[0]); }   /* before it: a crash in it shows */
+                ((PropAsk)ask)(pos);
+            }
         }
     }
     if (g_pos_ask_said != said + 1) { g_pos_ask_said = said + 1; clog(kSaid[said]); }
 }
-/* HMI thread, every executor tick: asks again while nothing comes (the navigation was not up yet, or started anew). A
- * parked car's position does not change and does not come by itself: then this is one small request every 30 s. */
+/* HMI thread, every executor tick: asks at the first one after the hook went in, and again while nothing comes (the
+ * navigation was not up yet, or started anew). A parked car's position does not change and does not come by itself:
+ * then this is one small request every 30 s. */
 static void pos_ask_tick() {
     if (!g_pos_asn || !g_pos_slot) return;
     long now = mono_ms();
@@ -6210,10 +6216,10 @@ static void gps_install(void* self) {
         int psig_ok = pcode && pcode[0] == b->pos_sig0 && pcode[1] == b->pos_sig1;
         if (psig_ok) {
             g_gps_hooked_ms = mono_ms();
+            g_pos_asn = cic_asn_env() || cic_asn_program(CIC_PROGRAM_DIR);
+            g_pos_ask_ms = g_gps_hooked_ms - kPosAskMs;   /* the executor's next tick asks (pos_ask_tick) */
             g_gps_b = b; g_pos_slot = pslot; *pslot = (unsigned long)&pos_hook; /* one aligned store */
             clog("gps pos hook installed (CPxyNavigation::CPos_Position)");
-            g_pos_asn = cic_asn_env() || cic_asn_program(CIC_PROGRAM_DIR);
-            if (g_pos_asn) pos_ask(g_gps_hooked_ms);
         } else if (g_logs) {
             char t[160]; unsigned n = put_str(t, 0, "gps pos hook: check failed: vt=");
             n = put_hex(t, n, (unsigned long)pvt);
