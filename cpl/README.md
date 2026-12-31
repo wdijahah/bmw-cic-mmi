@@ -110,6 +110,9 @@ The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`,
 
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
 
+While a call rings, `mfl_tel` or `mfl_voice` set to `call` or `call_only` accepts it with a short press and declines it
+when held for 1.5 s and let go. On the iDrive keys (`menu` to `nav`) both actions only accept it.
+
 ## Dark mode
 
 **Apple CarPlay > Settings > Dark mode** sets when CarPlay is dark. The row shows the choice ("Dark mode: Never") and

@@ -1,5 +1,5 @@
 name: Unsupported HmiMain build or DSP image
-description: The installer stops with DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE, Connect shows "Unsupported Version", or the install menu offers only Extract FS0.
+description: The installer stops with DSP_IMAGE_UNKNOWN, Connect shows "Unsupported Version", or the install menu offers only Extract FS0.
 body:
   - type: markdown
     attributes:
@@ -37,7 +37,7 @@ body:
       label: What you see
       multiple: true
       options:
-        - The installer stops with DSP_PATCH_FAILED_UNKNOWN_DSP_IMAGE
+        - The installer stops with DSP_IMAGE_UNKNOWN
         - Connect shows "Unsupported Version"
         - The install menu offers only Extract FS0 and Close
         - Something else (describe it below)
