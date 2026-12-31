@@ -65,6 +65,8 @@ without the DSP decoder blobs (the TI tools are then not needed).
 | `CIC_L6_1203 B1203-490-1203A` Build 100   | 2012/01/12 | 2363004   | 🟢     |
 | `CIC_L6_1203 B1203-490-1215A` Build 105   | 2012/04/05 | 2363004   | 🟢     |
 | `CIC_L5_1107 B1107-501-1121A` Build 12    | 2011/05/20 | 2363004   | 🟢     |
+| `CIC_L5_1107 B1107-501-1123B` Build 13    | 2011/06/06 | 2363004   | 🟢     |
+| `CIC_L5_1203 B1203-490-1203A` Build 75    | 2012/01/12 | 2363004   | 🟢     |
 | `CIC_L5_1203 B1203-490-1207A` Build 77    | 2012/02/09 | 2363004   | 🟢     |
 
 ✅ supported, tested in a car · 🟢 supported, not tested in a car · 🟡 supported, not recommended · ❌ not supported:

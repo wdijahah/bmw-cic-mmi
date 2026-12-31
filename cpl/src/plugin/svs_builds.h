@@ -4,7 +4,6 @@
  * from its callers: CSpeechAppManager::onMMILanguageStatus ends in the function that looks the menu language up and
  * sets the speech language, and CSpeechAppManager::onISpeechDialogStatus sets the one held back for a voice dialog; both
  * call it for the CSVSLanguage at the same place in CPxyISpeech, which CPxyISpeech's constructor confirms.
- * B1107-501-1123B has no row: no HmiMain of it was at hand to read one from.
  *
  * The manager is CSpeechAppManager::pInstance. B1103 has its fields 4 later than the others; in B1003 the proxies' members
  * sit 8 lower; B0909-500-0920E has a layout of its own and never waits for the voice dialog (dialog 0). The words
@@ -26,6 +25,9 @@ static const SvsBuild kSvsBuilds[] = {
      {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
      0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
     {"B1107-501-1121A (E60 LCI)", 0x08bd5908UL,
+     {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
+     0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
+    {"B1107-501-1123B (F10 1107)", 0x08bd592cUL,
      {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
      0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
     {"B1107-501-1123S (F30 Rev 76617)", 0x08bd6ba0UL,
@@ -50,6 +52,12 @@ static const SvsBuild kSvsBuilds[] = {
      {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
      0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
     {"L5 B1107-501-1121A (Rolls-Royce)", 0x08bcf510UL,
+     {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
+     0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
+    {"L5 B1107-501-1123B (Rolls-Royce China)", 0x08bcf534UL,
+     {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
+     0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
+    {"L5 B1203-490-1203A (Rolls-Royce China)", 0x08bdbfecUL,
      {0x2f962f86u, 0x2fe62fc6u, 0x4f22ffcbu, 0xdc20c720u, 0x7fd83c0cu, 0x68436ef3u, 0x64e36953u, 0x0103d11du},
      0x20, 0x24, 0x38, 0x3c, 0x750, 0xe1c, 0x12c0, 0x24d0},
     {"L5 B1203-490-1207A (Rolls-Royce China)", 0x08bdc064UL,
