@@ -91,9 +91,22 @@ If your HmiMain or DSP image is not listed:
 
 ## Wireless
 
-Wireless CarPlay needs a USB Wi-Fi + Bluetooth dongle with the Realtek **RTL8821CU** chip. Tested: TP-Link Archer
-T2UB Nano. Other RTL8821CU Wi-Fi + Bluetooth dongles should work but are untested. Dongles with other Realtek chips
-(RTL8811CU, RTL8812BU, RTL8188 and so on) are not supported.
+Wireless CarPlay needs a USB Wi-Fi + Bluetooth dongle with the Realtek **RTL8821CU** chip. The ones people have tried:
+
+| Dongle | Chip | Works |
+|---|---|---|
+| TP-Link Archer T2UB Nano | RTL8821CU | yes |
+| TP-Link Archer T600UB Nano | RTL8821CU | yes |
+| 2Plug BWA-260 | RTL8821CU | yes |
+| OT-WUA950NM | RTL8821CU | yes |
+| Gembird WNP-UA-018 | RTL8821CU | yes. It starts as a CD drive, so Connect can take a minute or two |
+| TP-Link Archer TX10UB Nano | RTL8851BU | no, another chip |
+| TP-Link Archer T2U Nano | RTL8811AU | no, it has no Bluetooth |
+| Cudy WU650 | RTL8811CU | no, it has no Bluetooth |
+
+Other RTL8821CU dongles are recognised when they have one of Realtek's own USB IDs (`0bda:c820` and a few more, see
+`is_rtl8821cu()` in `src/cic/usb_rtl8821cu_qnx.c`). Dongles with other Realtek chips (RTL8811CU, RTL8812BU, RTL8188 and
+so on) are not supported.
 
 ## Button remapping (`CPLSET/buttons.txt`)
 
