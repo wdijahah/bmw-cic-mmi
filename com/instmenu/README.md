@@ -22,8 +22,8 @@ B1107 or later build is recommended. A coding text stays as it is.
 
 A plugin already on the CIC (its `.so` in the flash's `Plugins/` folder; files left on the hard disk alone do not count)
 has **Update CarPlay** or **Update Android Auto** instead (its installer replaces only the files that differ; **Update both** when both are there), and **Uninstall CarPlay** or **Uninstall Android Auto**.
-Uninstall asks once more, then removes that plugin (flash and hard disk, with its settings and pairing) and restarts
-the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTALL/` first.
+Uninstall asks once more, then removes that plugin (flash and hard disk, with its settings, pairing and MFi files) and
+restarts the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTALL/` first.
 
 **Config** offers:
 

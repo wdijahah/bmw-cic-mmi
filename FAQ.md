@@ -74,7 +74,12 @@ once the CIC has fully started.
 ### How do I update to a new release?
 
 Put the new release on the stick the same way and plug it in again. The CarPlay installer replaces only what changed,
-and you can leave `MFI/` out: the identity installed the first time is kept.
+and you can leave `MFI/` out: the identity installed the first time is kept. After an uninstall it's gone, so `MFI/`
+has to be on the stick again.
+
+The settings in the new stick's `CPLSET/` replace the ones on the car: `drive.txt` (`0`, left-hand drive), `name.txt`
+(`BMW`), `buttons.txt`, `maxfps.txt` (`25`) and Logging on (`logs.on`). Auto-open is on afterwards unless the stick has
+`autostart.off`. If your car has other values, change the files on the new stick before you plug it in.
 
 ## CarPlay
 
@@ -115,6 +120,7 @@ Yes, one after the other without a reboot. See [`cpl/README.md`](cpl/README.md#a
 - Car, year, HmiMain build (from `INSTMENU.TXT`), DSP image (the `IMAGE` line in `CPLINSTALL.TXT`), and the release
   you installed.
 - Phone model and OS version, wired or wireless, and which adapter.
-- With `logs.on` in `CPLSET/`: `CICINFO.TXT`, `CPLINSTALL.TXT` and the `CPLOGS/` folder from the stick.
+- With `logs.on` in `CPLSET/`: `CICINFO.TXT`, `CPLINSTALL.TXT` and the newest folder in `CPLOGS/` from the stick,
+  without its `core` folder. That one holds crash dumps of BMW's software, which are big and may contain private data.
 
 Do not attach `fs0.img` or your `MFI/` files.
