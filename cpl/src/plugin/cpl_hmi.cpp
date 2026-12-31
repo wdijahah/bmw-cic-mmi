@@ -677,6 +677,14 @@ static void cp_forward_key(const unsigned* v, unsigned valid) {
 }
 
 static int cam_page_event(int shown, int is_vis);
+static volatile int g_cc_left = 0;      /* HmiMain took the screen from CarPlay: cc_tick() looks for a message of the car */
+/* Page 410 lost the focus or was hidden (page_gone). The plugin's own ways out have cleared g_live_user before that. */
+static void screen_lost(const char* why, int page_gone) {
+    int wanted = g_live_user;
+    leave_mark(0); if (page_gone) g_leave_gone_ms = mono_ms();
+    g_live_user = 0; g_focus_left = 1; screen_visible_sync(); clog(why);
+    if (wanted) g_cc_left = 1;
+}
 static void focus_event(int gained, int has_val) {
     if (g_logs && has_val) clog_val("focus event, gained", gained);
     if (cam_page_event(gained, 0)) return;
@@ -688,7 +696,7 @@ static void focus_event(int gained, int has_val) {
     if (has_val && (g_live_disp ? gained != 0 : gained == 0)) return;
     /* MENU / leaving our page while CarPlay is shown -> back to the car UI (session keeps running). */
     if (g_live_disp) {
-        if ((unsigned long)(mono_ms() - g_live_disp_ms) > 2000UL) { leave_mark(0); g_live_user = 0; g_focus_left = 1; screen_visible_sync(); clog("focus lost -> leave CarPlay display"); }
+        if ((unsigned long)(mono_ms() - g_live_disp_ms) > 2000UL) screen_lost("focus lost -> leave CarPlay display", 0);
         return;
     }
     /* Focus came back to the CarPlay page (end of PDC, BACK from the menu...): resume. */
@@ -727,7 +735,7 @@ static void visible_event(int vis) {
     if (!vis) { tilt_release("page hidden"); tui_keys_release("page hidden"); }
     if (cam_page_event(vis, 1)) return;
     if (g_live_disp) {
-        if (!vis && (hidden_now || (unsigned long)(mono_ms() - g_live_disp_ms) > 2000UL)) { leave_mark(0); g_leave_gone_ms = mono_ms(); g_live_user = 0; g_focus_left = 1; screen_visible_sync(); clog("page 410 hidden -> leave CarPlay display"); }
+        if (!vis && (hidden_now || (unsigned long)(mono_ms() - g_live_disp_ms) > 2000UL)) screen_lost("page 410 hidden -> leave CarPlay display", 1);
         /* Opening page 410 while it is up (disp_show) makes HmiMain close it and open it again at once: no leave. Without
            this the picture was hidden under the open page, black with popups.on, until a key. */
         else if (vis && g_focus_left && !g_live_user && g_cp_polling && !src_away()) {
@@ -757,6 +765,7 @@ static void visible_event(int vis) {
 #include "svs_language.h"
 #include "svs_builds.h"
 #include "tui_key_scan.h"
+#include "cc_msg.h"
 #include "cpl_buttons.h"
 #include "hsct_resolve.h"
 #include "../bt/bt_name.h"
@@ -1383,6 +1392,9 @@ static int g_cam_app = -1;            /* the application before the view, -1 not
 static int g_cam_left = 0;            /* the user left CarPlay during the view (cam_leave) */
 static const char* volatile g_cam_note = "";   /* status line */
 static int tuiv_installed();
+static void cc_tick(void* app, long now);   /* a message of the car closed the page: back when it is gone */
+static int cc_busy();
+static int clamp_off_now();
 static int auto_request(int);
 /* HMI thread, once g_iba_mgr and the draw object are known: verify the addresses; always returns 1 (degrades cleanly). */
 static int cam_arm() {
@@ -2973,7 +2985,8 @@ static void auto_tick(void* app) {
         if (g_auto_player.phase == AUTO_STARTING || g_auto_player.phase == AUTO_PLAYING) { g_v.begin_wait = 0; g_auto_player.stop(b, mono_ms()); }
     }
     if (!g_cam) menu_hold(mono_ms());
-    int voice = !abort && (voice_needs_tick() || prompt_needs_tick());
+    if (!abort) cc_tick(app, mono_ms());
+    int voice = !abort && (voice_needs_tick() || prompt_needs_tick() || cc_busy());
     int svs = !abort && svs_needs_tick();
     pthread_mutex_lock(g_auto_mtx);
     g_auto_need_tick = !g_auto_abort && (g_auto_player.active() || voice || g_v.begin_wait || g_rgb_pending);
@@ -5178,6 +5191,45 @@ static int tui_active_app() {
     typedef int (*GetActiveApp)(void*);
     return fn ? ((GetActiveApp)fn)(mgr) : -1;
 }
+/* ---- the car's check control messages (cc_msg.h) ---- */
+static unsigned long g_cc_dir = 0, g_cc_vptr = 0;   /* HmiMain's controller directory, CVehCCMController's vtable pointer; 0 not used */
+static CcWatch g_cc;
+static unsigned cc_rd16(unsigned long va) { return *(const unsigned short*)va; }
+static unsigned long cc_rd32(unsigned long va) { return *(const unsigned long*)va; }
+static void cc_install(void* self) {
+    if (g_cc_dir || !self) return;
+    unsigned long visible = (unsigned long)dlsym(self, "_ZN17CVehCCMController17onCCDetailVisibleEP13CHmiComponentb");
+    unsigned long timer = (unsigned long)dlsym(self, "_ZN17CVehCCMController21onCloseCCMessageTimerEP9CPrcTimer");
+    unsigned long dir = (unsigned long)dlsym(self, "_ZN18CHmiControllerBase22m_pControllerDirectoryE");
+    unsigned long vt = (unsigned long)dlsym(self, "_ZTV17CVehCCMController");
+    int rc = dir && vt && !((dir | vt) & 3UL) ? cc_check(cc_rd16, cc_rd32, visible, timer) : -1;
+    if (rc == CC_SCAN_OK) { g_cc_vptr = vt + 8; g_cc_dir = dir; }
+    clog_val("CIC messages: CarPlay comes back after one that closed it (0 yes, else not in this HmiMain)", rc);
+}
+/* The number of the message on screen, 0 none, -1 HmiMain has not created the controller yet. HMI thread. */
+static int cc_number() {
+    unsigned long c = cc_controller(cc_rd32, g_cc_dir, g_cc_vptr);
+    return c ? (int)cc_rd16(c + CC_NUMBER_OFFSET) : -1;
+}
+static int cc_busy() { return g_cc.st != CC_IDLE; }
+static void cc_tick(void* app, long now) {
+    if (!g_cc_dir) return;
+    if (g_live_disp && g_live_user && !g_cam && !cc_busy()) g_cc.home = tui_active_app();
+    if (g_cc_left) { g_cc_left = 0; g_cc.st = CC_ASK; g_cc.left = now; }
+    if (!cc_busy()) return;
+    CcNow n; int number = cc_number();
+    n.number = number > 0 ? number : 0; n.app = tui_active_app(); n.user = g_live_user; n.page = g_page_shown;
+    n.gone = !g_cp_polling || g_bye || src_away() || clamp_off_now(); n.view = g_cam || cam_view();
+    int seen = g_cc.st != CC_ASK, r = cc_step(&g_cc, &n, now);
+    if (r == CC_NOTHING || (!seen && (r == CC_BACK || r == CC_AWAY))) return;   /* no message was seen: nothing to say */
+    if (r == CC_SEEN) { clog_val("CIC message on screen, number", n.number); clog_val("  active application", n.app); clog_val("  page 410 shown", n.page); }
+    else if (r == CC_NONE) { clog_val("CarPlay left without a CIC message (0; -1 their controller not created yet)", number); clog_val("  active application", n.app); }
+    else if (r == CC_CLOSED) clog_val("CIC message gone, active application", n.app);
+    else if (r == CC_BACK) clog("CIC message: CarPlay is back without us");
+    else if (r == CC_LONG) clog("CIC message still there after 5 min: CarPlay stays off");
+    else if (r == CC_AWAY) clog_val("CIC message: the user went elsewhere, CarPlay stays off; active application", n.app);
+    else if (r == CC_OPEN) { clog("CIC message closed CarPlay's page -> open it again"); cam_event(app, EVENT_OPEN_CP); }
+}
 /* The stock RADIO key on the CarPlay page (HMI thread, before the stock handler runs). Stock RADIO is
  * setActiveApp(5) (the radio; 15 in a state not looked into) and the radio takes the audio, so CarPlay is left here,
  * before the source changes: the whole display stops (no background audio), and HmiMain showing page 410 again in
@@ -6401,6 +6453,7 @@ static void keys_install() {
     buttons_load();
     void* self = dlopen(0, 2);
     tui_key_install(self);                                 /* needs no HmiMain profile; resolves appmgr first */
+    cc_install(self);                                      /* needs no HmiMain profile */
     ptt_install(self);                                     /* needs no HmiMain profile */
     tel_install(self);                                     /* needs no HmiMain profile */
     if (!iba_profile_select()) { clog("keys: HmiMain not supported, no skip-key hook"); return; }
