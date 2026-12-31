@@ -2768,42 +2768,56 @@ static void bg_tick(void* app, NativeBackend& b, long now) {
     if (!g_disp_hidden) g_show_pending = 0;
     else if (g_show_pending && disp_show(app, now)) g_show_pending = 0;
 }
-/* HMI thread: a 0x80 in the connection table that is not ours released (its answer is nobody's). 0 if not sent. */
+/* AUX front (HmiMain source 17) on the speakers, and on the left and the right rear seat (rear seat entertainment): one
+ * input for all three. Seen on B1107-501-1123S: with the right rear seat left on it CarPlay's music was silent. */
+static const unsigned short kAuxFront[] = {CONN_ENT, 0x81, 0x82};
+static int aux_front_listed() { return hsct_has(kAuxFront, sizeof kAuxFront / sizeof kAuxFront[0], 0); }
+/* HMI thread: AUX front connections in the table that are not ours released (the answers are nobody's). 0 if none sent. */
 static int ent_release_foreign(const char* why) {
     typedef int (*Connection)(void*, unsigned short, unsigned short);
-    unsigned h = iba_handle();
+    int sent = 0;
     hsct_log(why);
-    if (!iba_before("release a 0x80 that is not ours")) return 0;
-    clog_val("0x80 already up: released first, rc", ((Connection)iba_a(0x08b9d460UL))(iba_cm(CM_REMOVE), (unsigned short)h, CONN_ENT));
-    return 1;
+    for (unsigned i = 0; i < sizeof kAuxFront / sizeof kAuxFront[0]; ++i) {
+        if (hsct_has(kAuxFront + i, 1, 0) != 1) continue;
+        unsigned h = iba_handle();
+        if (!iba_before("release an AUX front connection that is not ours")) return sent;
+        clog_val(i == 0 ? "0x80 already up: released first, rc" : i == 1 ? "0x81 (AUX front, rear left) up: released first, rc"
+                                                                        : "0x82 (AUX front, rear right) up: released first, rc",
+                 ((Connection)iba_a(0x08b9d460UL))(iba_cm(CM_REMOVE), (unsigned short)h, kAuxFront[i]));
+        sent = 1;
+    }
+    return sent;
 }
 /* HMI thread, before a display start over 0x80: the CIC brings its last source back at boot, so 0x80 can be up already, built
- * before its input was set. Released first; 1 = the start waits, at most 5 s. Not while another cicaalive (Android Auto)
- * runs: the 0x80 may be its own, and the start is refused then anyway (preflight). */
+ * before its input was set. Released first; 1 = the start waits, at most 5 s. A rear seat's AUX front as well, but the
+ * start goes on without it after 2 s (7 s in all if 0x80 comes up during that wait and stays). Not while another cicaalive
+ * (Android Auto) runs: the 0x80 may be its own, and the start is refused then anyway (preflight). */
 static long g_ent_clear_ms = 0;
+static int g_ent_clear_80 = 0;                   /* 0x80 was among the released: it can come while a rear seat's is waited for */
 static int ent_clear(void* app, long now) {
     if (g_aux <= 0 || g_auto_player.active() || foreign_live() || !iba_check(app)) { g_ent_clear_ms = 0; return 0; }
     hsct_subscribe(1);
-    if (ent_listed() != 1) { g_ent_clear_ms = 0; return 0; }
-    if (!g_ent_clear_ms) {
-        if (!ent_release_foreign("0x80 listed before the start")) return 0;
-        g_ent_clear_ms = now ? now : 1; return 1;
+    if (aux_front_listed() != 1) { g_ent_clear_ms = 0; return 0; }
+    int speakers = ent_listed() == 1;   /* 0x80 itself, not only a rear seat's */
+    if (!g_ent_clear_ms || (speakers && !g_ent_clear_80)) {
+        if (!ent_release_foreign("AUX front listed before the start")) return 0;
+        g_ent_clear_80 = speakers; g_ent_clear_ms = now ? now : 1; return 1;
     }
-    if ((unsigned long)(now - g_ent_clear_ms) <= 5000UL) return 1;
-    clog("0x80 still listed 5 s after its release"); g_ent_clear_ms = 0;
+    if ((unsigned long)(now - g_ent_clear_ms) <= (speakers ? 5000UL : 2000UL)) return 1;
+    clog(speakers ? "0x80 still listed 5 s after its release" : "a rear seat's AUX front still listed 2 s after its release"); g_ent_clear_ms = 0;
     return 0;
 }
 /* HMI thread, while the phone's handshake runs (JOB_PREP: the poll thread posts it once per session when auxsrc has set
  * 0x80's input and the phone's video is not ready yet). The display start's steps that need nothing of the phone are done
  * here, so that the start after the phone's first video does not wait for them: HmiMain's firmware check, the audio
  * listeners and the connection table (iba_check, kept for the plugin's life), and a 0x80 that the CIC brought back at
- * boot released (ent_clear finds it gone at the start). The display start runs all of it again; done here, it finds
- * nothing left to do.
+ * boot or a rear seat's AUX front released (ent_clear finds them gone at the start). The display start runs all of it
+ * again; done here, it finds nothing left to do.
  * Kept for the start, because the user sees or hears them: 0x80 is not asked for (it would take the car's audio from the
  * radio before CarPlay can play, and a failed handshake would leave the car without its source), no cicaalive (it takes
  * the DSP that the CIC's own disc video uses), no L1 surfaces and no page.
- * Nothing is held: a handshake that fails, a Disconnect or an unplug leaves nothing to undo (a released 0x80 of the
- * CIC's stays released, as after any display start). Skipped after Disconnect, while the user is away from CarPlay, a
+ * Nothing is held: a handshake that fails, a Disconnect or an unplug leaves nothing to undo (what was released
+ * stays released, as after any display start). Skipped after Disconnect, while the user is away from CarPlay, a
  * display runs or closes, a voice request is on its way (the start waits for it too), or another cicaalive (Android
  * Auto) runs. */
 static void display_prep(void* app) {
@@ -2814,10 +2828,10 @@ static void display_prep(void* app) {
     if (foreign_live()) { clog("display prep: skipped (another cicaalive runs)"); return; }
     int ok = iba_check(app);
     hsct_subscribe(1);
-    int listed = ok ? ent_listed() : -1;
-    if (listed == 1) ent_release_foreign("0x80 listed at the display prep");
+    int listed = ok ? aux_front_listed() : -1;
+    if (listed == 1) ent_release_foreign("AUX front listed at the display prep");
     clog_val("display prep: firmware check and listeners ok", ok);
-    clog_val("display prep: 0x80 listed (1 released now, 0 not, -1 table not readable)", listed);
+    clog_val("display prep: AUX front listed (1 released now, 0 not, -1 table not readable)", listed);
 }
 /* HMI thread: a display start. While 0x31 is ours the picture comes first and 0x80 after the release (voice_tick). */
 static void display_begin(NativeBackend& b, long now) {
@@ -2934,6 +2948,7 @@ static void auto_tick(void* app) {
             g_v.begin_wait = g_cp_polling && g_live_user && ent_clear(app, now);
             if (!g_v.begin_wait && g_cp_polling && g_live_user) display_begin(b, now);
         }
+        if (!g_v.begin_wait) g_ent_clear_ms = 0;   /* a start given up while it waited leaves its clock to no other */
         if (command != 4) handle_phone_request_ui(app, b, now);
         media_unanswered(now);
         g_auto_player.tick(b, now);
