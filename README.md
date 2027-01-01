@@ -17,6 +17,20 @@ Each plugin's README says how to build it.
 
 Clone with `--recurse-submodules` (or run `git submodule update --init --recursive` after a plain clone).
 
+## Installing CarPlay
+
+1. Check that you have a [CIC HIGH](FAQ.md#which-head-units-work), then code it as [below](#required-cic-coding).
+2. Unzip the newest [release](https://github.com/wdijahah/bmw-cic-mmi/releases) to the root of a FAT32 stick (partitioned as
+   MBR), not into a folder.
+3. Put the `MFI/` folder with the two [MFi files](FAQ.md#where-do-i-get-the-carplay-mfi-files) next to `CPLSET/`.
+4. Wait until the CIC has fully started, then plug the stick into the **glovebox** port.
+5. Choose **Install CarPlay** with the iDrive knob. The CIC restarts once. Then take the stick out.
+6. Open **CD/Multimedia > Apple CarPlay**. Wired: plug the iPhone into the glovebox port, unlock it and tap Trust.
+   If nothing happens, press **Connect**. Wireless: plug the [dongle](FAQ.md#which-wi-fi-adapter-do-i-need-for-wireless)
+   into that port, choose **Phones > Add a phone** and follow the steps on the screen.
+
+If something goes wrong, look up [the message on the CarPlay page](FAQ.md#what-does-the-message-on-the-carplay-page-mean).
+
 ## Required CIC coding
 
 Code the CIC, then the Combox or MULF2 if the car has one (e.g. with NCS Expert on E-series or E-Sys on F-series), and
@@ -34,7 +48,7 @@ restart the CIC:
 | TCU                   | nothing to code |                                                                        |
 
 Without `REMOTE_HMI` the plugins do not appear in Multimedia. The other fields are for voice/call audio and the
-microphone: [Troubleshoot CarPlay](cpl/README.md#troubleshooting).
+microphone, see the [FAQ](FAQ.md#why-is-there-no-microphone-in-siri-or-calls).
 
 Licences are per directory: `aa/LICENSE.md`, `cpl/LICENSE`, `com/c64avc/LICENSE`, `com/instmenu/LICENSE.md`,
 `com/wireless/realtek/LICENCE.rtlwifi-firmware.txt`; `NOTICE` lists the third-party components.

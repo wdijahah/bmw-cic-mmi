@@ -251,7 +251,8 @@ Known limitations (Android Auto itself does not check for CarPlay):
 
 ## Troubleshooting
 
-- **No call or Siri audio (voice connection refused):** open an issue with `CPLINSTALL.TXT` from the stick.
+- **No call or Siri audio (voice connection refused):** see the
+  [FAQ](../FAQ.md#why-is-there-no-microphone-in-siri-or-calls).
 - **No CarPlay navigation prompts on an Asian CIC:** turn on **ASN nav prompts** in the install menu's **Config**, or put
   an empty file `apnnav.on` in `CPLSET/` on the stick before installing, then restart the CIC. This is experimental and off
   by default. It changes the CIC's navigation program in RAM only, so turning it off and restarting undoes it.
