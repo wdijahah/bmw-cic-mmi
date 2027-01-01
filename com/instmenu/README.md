@@ -4,6 +4,9 @@ An install stick that carries both plugins. When it is plugged into the running 
 turn the iDrive knob to choose **Install both**, **Install CarPlay**, **Install Android Auto**, **Config** or
 **Close**, and press to confirm. A progress bar follows each plugin's install, then the CIC restarts once.
 
+The releases here carry CarPlay only. The menu offers Android Auto when the stick also has its `AAP/` folder and its
+installer as `INSTMENU/aa.sh`.
+
 Under the title the menu shows the stick's version and **CIC Supported** when the CIC's own `codingtool` reads
 `REMOTE_HMI` aktiv (HmiMain loads plugins only then), else **Coding: REMOTE_HMI not aktiv** (another value) or
 **Coding: REMOTE_HMI not read** (no answer from `codingtool`). Either is the coding, not the build: the whole menu is
@@ -13,7 +16,7 @@ The menu also checks the running HmiMain against the builds CarPlay supports, th
 profiles in `cpl/src/plugin/iba_profiles.h`, their code fingerprints read from HmiMain). On a build that is not
 among them the menu offers only **Extract FS0** (its flash copy is what adding the build takes, see CarPlay's
 README) and **Close**, under **CIC Unsupported**. A build whose HmiMain does not load `libAppFramework.A.so`
-(B1008-515-0831B, B1108-520-0835C and B0903-500-0846A, all 2008) cannot load any plugin: the same two items, under
+(B1008-515-0831B, B1108-520-0835C, B0903-500-0846A and B0903-500-0851A, all 2008) cannot load any plugin: the same two items, under
 **CIC Update Required**, and the CIC's software has to be updated first. The log (`INSTMENU.TXT`) names the running
 build as HmiMain carries it (`build: HmiMain CIC_L6_..._Release B....-...-.... Build N ...`), whether CarPlay supports it or not.
 A supported build before B1107 (B0909, B1003, B1009, B1103: the older USB host driver, see CarPlay's README) shows
@@ -48,7 +51,8 @@ the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTA
   iPhone then pairs again as with a new car: forget the car on it first (Bluetooth, and CarPlay's list of cars).
 - **Extract FS0** — raw copy of `/dev/fs0` to `CICVER/` on the stick (no restart).
 
-The switches apply from the next CIC start: **Close** after changing one on the CIC asks **Restart now** or **Later**.
+The drive side and the disconnect delay apply from the next Connect, the other switches from the next CIC start.
+**Close** after changing one on the CIC asks **Restart now** or **Later**.
 Before CarPlay is installed they are set on the stick only, and CarPlay's install takes them (no restart of its own);
 **Close** with nothing changed just says so.
 

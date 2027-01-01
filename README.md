@@ -4,15 +4,18 @@ Two plugins for the BMW CIC HIGH head unit, each installed by its own USB stick 
 on-screen menu, and the libraries they share.
 Each plugin's README says how to build it.
 
+The [releases](https://github.com/wdijahah/bmw-cic-mmi/releases) here carry CarPlay. Android Auto has its own stick, from
+[bmw-cic-androidauto](https://github.com/josemalm32/bmw-cic-androidauto/releases).
+
 > [!IMPORTANT]
 > **Before opening an issue, read the [FAQ](FAQ.md).**
 
 | Path                                  | What                                                    |
 | ------------------------------------- | ------------------------------------------------------- |
-| [`aa/`](aa/README.md)                 | AAPlugin: Android Auto                                  |
+| [`aa/`](aa/README.md)                 | AAPlugin: Android Auto (a copy of version 1.1.2)        |
 | [`cpl/`](cpl/README.md)               | CPPlugin: Apple CarPlay                                 |
 | [`com/c64avc/`](com/c64avc/README.md) | H.264 High-profile decoder blob for the CIC's DM642 DSP |
-| `com/wireless/realtek/`               | Realtek's RTL8821CU Wi-Fi and Bluetooth firmware        |
+| [`com/wireless/realtek/`](com/wireless/realtek) | Realtek's RTL8821CU Wi-Fi and Bluetooth firmware        |
 | [`com/instmenu/`](com/instmenu/README.md) | One stick for both plugins, chosen with the iDrive knob |
 
 Clone with `--recurse-submodules` (or run `git submodule update --init --recursive` after a plain clone).
@@ -36,5 +39,7 @@ restart the CIC:
 Without `REMOTE_HMI` the plugins do not appear in Multimedia. The other fields are for voice/call audio and the
 microphone: [Troubleshoot CarPlay](cpl/README.md#troubleshooting).
 
-Licences are per directory: `aa/LICENSE.md`, `cpl/LICENSE`, `com/c64avc/LICENSE`, `com/instmenu/LICENSE.md`,
-`com/wireless/realtek/LICENCE.rtlwifi-firmware.txt`; `NOTICE` lists the third-party components.
+Licences are per directory: [`aa/`](aa/LICENSE.md), [`cpl/`](cpl/LICENSE) except [`cpl/src/dsp/`](cpl/src/dsp/LICENSE.md),
+[`com/c64avc/`](com/c64avc/LICENSE), [`com/instmenu/`](com/instmenu/LICENSE.md) and
+[`com/wireless/realtek/`](com/wireless/realtek/LICENCE.rtlwifi-firmware.txt). [`NOTICE`](NOTICE) lists the third-party
+components.

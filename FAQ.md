@@ -31,13 +31,12 @@ How to tell which one you have:
 - **Option code:** `609` (Navigation Professional) is CIC HIGH; `606` (Navigation Business) is not. It is in the car's
   order list (FA), which BimmerCode, E-Sys or a VIN decoder shows.
 - **Screen:** CIC HIGH has a wide 8.8" or 10.2" screen. Business has a smaller 6.5" one.
-- **Installer:** `CICINFO.TXT` on the stick names the project, e.g. `CicHighEceUsaRoot` on CIC HIGH.
 
 Support depends on the **HmiMain build**, not the car model or the head unit's part number. The install menu names it
 in `INSTMENU.TXT` on the stick (`build: HmiMain CIC_L6_..._Release B....-...-.... Build N ...`), on a supported build
 followed by `build: CarPlay's HmiMain profile ...`. On any other build it offers only Extract FS0, or copies FS0 to the
 stick by itself after a 10 s countdown if it cannot read the iDrive knob. If the log says `build name not found`,
-`cpl/tools/extract_fs0.py` prints the build from that copy. Compare it with the list in
+[`cpl/tools/extract_fs0.py`](cpl/tools/extract_fs0.py) prints the build from that copy. Compare it with the list in
 [`cpl/README.md`](cpl/README.md#supported-hmimain-builds).
 
 ### Which iPhones work?
@@ -46,7 +45,8 @@ Wired CarPlay needs **iOS 16 or later**.
 
 ### What coding does the car need?
 
-`REMOTE_HMI = aktiv` and `SVS = aktiv`, see [`README.md`](README.md#required-cic-coding). Without `REMOTE_HMI` the
+`REMOTE_HMI = aktiv` and `SVS = aktiv`, and for calls and Siri also `MIC_OVER_MOST` and the Combox or MULF2: see the
+table in [`README.md`](README.md#required-cic-coding). Without `REMOTE_HMI` the
 plugin installs but never appears under CD/Multimedia, and the install menu says "Coding: REMOTE_HMI not aktiv". Cars
 that came without BMW Apps may also need `A4A`, `A4A_REMOTE_APPS`, `TERMINAL_UI` and `CONNECTED_DRIVE` set active.
 
@@ -109,6 +109,9 @@ The music is turned down to the car's navigation prompt volume. Turn the volume 
 ### Can I use Android Auto and CarPlay on the same CIC?
 
 Yes, one after the other without a reboot. See [`cpl/README.md`](cpl/README.md#android-auto-on-the-same-cic).
+
+Only for installing or updating CarPlay, restart the CIC and don't start Android Auto before. Its DSP image is in place
+until the next restart, and CarPlay's installer can stop on it with `DSP_PATCH_FAILED`.
 
 ### What do I put in an issue?
 

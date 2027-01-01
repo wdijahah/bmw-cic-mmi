@@ -1,7 +1,7 @@
 # cpl: CarPlay for the BMW CIC
 
 CPPlugin and libcicplay: wired and wireless Apple CarPlay on the CIC HIGH head unit (QNX 6.3.2, SH4), with its
-installer and the stick's settings. It is installed by its own USB stick and leaves Android Auto (`../aa/`) alone.
+installer and the stick's settings. It is installed by its own USB stick and leaves Android Auto ([`../aa/`](../aa/README.md)) alone.
 
 ## Getting the sources
 
@@ -31,6 +31,9 @@ MFI_DIR=/path/to/mfi ICONS_DIR=/path/to/icons \
     python3 cpl/tools/build.py --out /path/to/out
 ```
 
+This makes a stick that installs without a menu. The releases' stick, `cic_install-<version>.zip`, has the
+[install menu](../com/instmenu/README.md), and nothing in the repository builds that one yet.
+
 The stick is `out/usb/` (copy its contents to the root of a FAT32 stick); `out/cic_cpl-<version>.zip` is the same
 without the MFi identity, and `out/cic_cpl-recovery.zip` is a stick that uninstalls CarPlay. `--no-blob` builds
 without the DSP decoder blobs (the TI tools are then not needed).
@@ -42,6 +45,7 @@ without the DSP decoder blobs (the TI tools are then not needed).
 | `CIC_L6_Release B1008-515-0831B` Build 5  | 2008/07/31 | 2021504   | ❌     |
 | `CIC_L6_Release B1108-520-0835C` Build 5  | 2008/08/25 | 2021600   | ❌     |
 | `CIC_L6_Release B0903-500-0846A` Build 43 | 2008/11/10 | 2021600   | ❌     |
+| `CIC_L6_Release B0903-500-0851A` Build 45 | 2008/12/11 | 2021600   | ❌     |
 | `CIC_L6_Release B0909-500-0920E` Build 84 | 2009/05/27 | 2026684   | 🟡     |
 | `CIC_L6_Release B1003-500-0947B` Build 51 | 2009/11/13 | 2026684   | 🟡     |
 | `CIC_L6_Release B1003-500-0947D` Build 53 | 2010/03/25 | 2026684   | 🟡     |
@@ -60,10 +64,10 @@ without the DSP decoder blobs (the TI tools are then not needed).
 | `CIC_L6_1107 B1107-501-1123O` Build 38    | 2011/11/25 | 2363004   | ✅     |
 | `CIC_L6_1107 B1107-501-1123Q` Build 41    | 2012/01/12 | 2363004   | ✅     |
 | `CIC_L6_1107 B1107-501-1123S` Build 46    | 2012/04/05 | 2363004   | ✅     |
-| `CIC_L6_1203 B1203-490-1135A` Build 68    | 2011/08/31 | 2363004   | 🟢     |
-| `CIC_L6_1203 B1203-490-1143A` Build 72    | 2011/10/21 | 2363004   | 🟢     |
-| `CIC_L6_1203 B1203-490-1203A` Build 100   | 2012/01/12 | 2363004   | 🟢     |
-| `CIC_L6_1203 B1203-490-1215A` Build 105   | 2012/04/05 | 2363004   | 🟢     |
+| `CIC_L6_1203 B1203-490-1135A` Build 68    | 2011/08/31 | 2363004   | ✅     |
+| `CIC_L6_1203 B1203-490-1143A` Build 72    | 2011/10/21 | 2363004   | ✅     |
+| `CIC_L6_1203 B1203-490-1203A` Build 100   | 2012/01/12 | 2363004   | ✅     |
+| `CIC_L6_1203 B1203-490-1215A` Build 105   | 2012/04/05 | 2363004   | ✅     |
 | `CIC_L5_1107 B1107-501-1121A` Build 12    | 2011/05/20 | 2363004   | 🟢     |
 | `CIC_L5_1203 B1203-490-1207A` Build 77    | 2012/02/09 | 2363004   | 🟢     |
 
@@ -77,7 +81,7 @@ software to a B1107 or later build if you can.
 
 If your HmiMain or DSP image is not listed:
 
-1. Plug the install stick (`com/instmenu`) into the running CIC and choose **Extract FS0** (on the main menu when
+1. Plug the install stick ([`com/instmenu`](../com/instmenu/README.md)) into the running CIC and choose **Extract FS0** (on the main menu when
    the HmiMain build is not supported, else under **Config**). It changes nothing on the CIC and writes
    `CICVER/fs0.img` (raw copy of `/dev/fs0`) and the CIC's version files to `CICVER/` on the stick.
 2. On a PC, extract `HmiMain` and `dvd_dm642.bin` from the dump:
@@ -86,8 +90,8 @@ If your HmiMain or DSP image is not listed:
    python3 cpl/tools/extract_fs0.py CICVER/fs0.img
    ```
 
-3. Open an issue with `HmiMain`, `dvd_dm642.bin`, `CICVER/L6Version.txt`, `INSTMENU.TXT`, and your `plugin.log`. Do not share `fs0.img` itself:
-   it contains private vehicle and owner data.
+3. Open an issue with `HmiMain`, `dvd_dm642.bin`, `CICVER/L6Version.txt` and `INSTMENU.TXT`. Do not share `fs0.img`
+   itself: it contains private vehicle and owner data.
 
 ## Wireless
 
@@ -106,6 +110,8 @@ See [`CPLSET/buttons.txt`](stick/CPLSET/buttons.txt) on the USB stick. Defaults:
 
 The skip keys and the scroll wheel are CarPlay's alone while it can act on their actions (the car does not react to them then), and the car's otherwise: `skip` and the other media actions need CarPlay audio to be the source, `knob` and most others need CarPlay on screen.
 
+Muting the CIC with the volume knob pauses CarPlay, and it plays on when the mute is off again.
+
 The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`, `mfl_wheel_hold=back`.
 
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
@@ -123,7 +129,8 @@ touches; if it cannot be written, the mark stays on the choice before.
 - **Always**.
 
 "With lights on" and "At night" need the car's signals. The line under the choices shows what the car says now.
-They are read on every CIC version CarPlay supports; in a car they have been tested on `B1107-501-1123B`.
+They are read on every CIC version CarPlay supports; in a car they have been tested on `B1107-501-1123B`, and
+"With lights on" also on `B1107-501-1123L`.
 
 ## Settings on the CIC (Settings button)
 
@@ -151,6 +158,16 @@ only shows the model. The blank line and the "Not saved" line are labels with pr
 pages, so the knob passes over them. The page's title is its hmiState's `textModel`, so it can be translated, with the English title in
 `text`. The texts and ticks come from libcicplay.so, which the Settings button loads as Connect does; should HmiMain lack
 that `updateModel`, a row that is on has a `*` before its name.
+
+**Auto-open** starts CarPlay by itself when an iPhone is plugged in or a paired one is near the dongle, and opens the page
+once the picture runs. The reasons its row can give:
+
+- **crash**: the CIC crashed during an automatic start, or two in a row were cut short (the CIC restarted or was switched
+  off). Auto-open stays off until you switch it on again.
+- **pause**: two automatic starts in a row had no picture. It tries again the next time the car is switched on, or when you
+  switch it on here.
+- **noUSB**: the CIC's USB could not be watched. Switch Auto-open off and on again, or restart the CIC.
+- **noHMI**: the HmiMain build is not supported.
 
 ## Settings on the stick (`CPLSET/`)
 
@@ -182,6 +199,10 @@ stick ([install menu](../com/instmenu/README.md)). `name.txt`, `drive.txt`, `max
 `buttons.txt` are read at each Connect. A value the code does not take (outside its range, or a name with other
 characters) counts as no file on the CIC; the installer copies it anyway. `dark.txt` ([Dark mode](#dark-mode)) is set on
 the CIC only; the installer never touches it.
+
+`ICONS/` at the stick's root holds the pictures of the icon that leads from CarPlay back to the CIC (square PNGs, 32
+to 512 pixels), and optionally `label.txt` with its name (without it: `BMW`). A stick with `ICONS/` replaces the ones
+on the CIC, a stick without it leaves them.
 
 ## CIC messages over CarPlay
 
@@ -218,9 +239,13 @@ records both language numbers and every request, answer and page update.
 
 ## Android Auto on the same CIC
 
-CarPlay and Android Auto (`../aa/`, installed by its own stick) can be used one after the other without a CIC reboot.
-Only CarPlay does anything for this; Android Auto is used as it is. Each plugin links its own patched DSP image over
-the car's `dvd_dm642.bin` (a link in RAM, `dspload on`), and both hook the same steering-wheel keys.
+This describes Android Auto 1.1.2, the version in [`../aa/`](../aa/README.md), installed by its own stick.
+
+CarPlay and Android Auto can be used one after the other without a CIC reboot. Only before installing or updating
+CarPlay, restart the CIC and don't start Android Auto: its DSP image is in place until the next restart, and the
+installer can stop on it with `DSP_PATCH_FAILED`. Only CarPlay does anything for this; Android Auto is used as it is.
+Each plugin links its own patched DSP image over the car's `dvd_dm642.bin` (a link in RAM, `dspload on`), and both
+hook the same steering-wheel keys.
 
 - **DSP image.** CarPlay's `dspload on` removes Android Auto's link before it links its own image (the DSP is then
   rebooted, as in the first session of a boot). When Android Auto is installed (`/mnt/hbdebug/aap/dvd_dm642_aa.bin`
@@ -258,8 +283,8 @@ Known limitations (Android Auto itself does not check for CarPlay):
 
 ## Licence
 
-GPL-3.0 (`LICENSE`), except `src/dsp/` (cicaalive and dspload, AAPlugin's code with our changes: PolyForm
-Noncommercial 1.0.0, `src/dsp/LICENSE.md`). The third-party components are in `../NOTICE`.
+GPL-3.0 ([`LICENSE`](LICENSE)), except `src/dsp/` (cicaalive and dspload, AAPlugin's code with our changes: PolyForm
+Noncommercial 1.0.0, [`src/dsp/LICENSE.md`](src/dsp/LICENSE.md)). The third-party components are in [`../NOTICE`](../NOTICE).
 
 ## References
 
