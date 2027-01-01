@@ -166,7 +166,7 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | File | What it sets | No file on the CIC |
 | --- | --- | --- |
 | `buttons.txt` | the button mappings, see [Button remapping](#button-remapping-cplsetbuttonstxt) | the defaults there |
-| `drive.txt` | `0` left-hand drive, `1` right-hand drive: the iPhone puts CarPlay's dock on the driver's side. The stick has `0`, so a right-hand drive car needs `1` there before installing | `0` |
+| `drive.txt` | `0` left-hand drive, `1` right-hand drive: the iPhone puts CarPlay's dock on the driver's side. The stick has none: a CIC without the file gets the side the car is coded for (`TYP_LENKUNG`; `CPLINSTALL.TXT`: `SWITCH_AUTO drive.txt`, or `DRIVE_SIDE_NOT_READ` and no file). Sticks up to 2026.12.19 had `0`: delete an old `CPLSET/drive.txt` before you update a right-hand drive car, and set **Drive side** in the install menu's Config once if CarPlay has the wrong side | `0` |
 | `name.txt` | the car's name as the iPhone shows it, and for wireless the dongle's Wi-Fi and Bluetooth name: the first line, 1 to 31 printable ASCII characters. The stick has `BMW` | `BMW CIC` |
 | `maxfps.txt` | the most pictures per second the iPhone may send, 5 to 60. The stick has `25`; a lower number takes load off the CIC | `10` |
 | `offdelay.txt` | the seconds from the car switched off to CarPlay's disconnect, 0 to 30, rounded down to a step of 5 | `5` |

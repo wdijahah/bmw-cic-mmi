@@ -236,7 +236,8 @@ static int im_cic_write_text(const char *path, const char *text) {
 
 /* Switch the drive side CarPlay tells the phone (drive.txt: 0 LHD, 1 RHD; libcicplay reads it at each Connect) and
  * write it to <stick>/CPLSET/drive.txt too: the CarPlay install copies the stick's drive.txt onto the CIC
- * (CPL_SET_ONLY in cpl_install.sh), and the stick as built carries 0. CarPlay not on the CIC yet: the stick's alone.
+ * (CPL_SET_ONLY in cpl_install.sh). The stick as built has none: the install then keeps the CIC's, or reads the car's
+ * coding when the CIC has none either. CarPlay not on the CIC yet: the stick's alone.
  * Returns 0 (*new_rhd = 1 for RHD, 0 for LHD), or -1 with the error; a failed stick write puts the CIC's file back. */
 static int im_drive_toggle(const im_cic_env *env, int *new_rhd, const char **err_code, const char **err_why) {
     static char why[96];

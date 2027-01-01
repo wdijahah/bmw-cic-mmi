@@ -18,8 +18,9 @@
 # The AirPlay/lockdown state in /mnt/hbdebug/cpl/state is never touched.
 
 # Switch files the stick sets. logs.on, name.txt, drive.txt, buttons.txt, offdelay.txt, popups.on and apnnav.on are
-# only ever set from the stick, never removed (drive.txt: 0 LHD, 1 RHD; buttons.txt: button remappings; offdelay.txt:
-# seconds from the car switched off to CarPlay's disconnect; without one on the stick the car keeps what it has).
+# only ever set from the stick, never removed (drive.txt: 0 LHD, 1 RHD, also set by cpl_drive; buttons.txt: button
+# remappings; offdelay.txt: seconds from the car switched off to CarPlay's disconnect; without one on the stick the car
+# keeps what it has).
 # popups.on: the CIC's popups over a full-screen CarPlay (README, "CIC messages over CarPlay"); also switched on the
 # CarPlay page's Settings, whose choice a stick without it keeps.
 # apnnav.on: experimental opt-in switch to patch apnnav in RAM for 0x58 navigation prompts (README); also switched in
@@ -32,6 +33,38 @@ CPL_SWITCHES="nosvs.on"
 # is never read as an empty folder.
 cpl_here() {
     [ -f "$USB/CPL/install.sh" ]
+}
+
+# A CIC without a drive.txt and none on the stick: the side the car is coded for, read (never written) with BMW's own
+# codingtool. It answers with one line, "codingtool set  gSYSTEM_EINSTELLUNGEN fTYP_LENKUNG vRECHTSLENKER # 0x108".
+# Any other answer leaves no drive.txt, which CarPlay takes as LHD. A drive.txt already on the CIC stays as it is, but
+# not an empty one (the power went while it was written). Not when switches.list names drive.txt: it is removed then.
+cpl_drive() {
+    [ -s "$CDIR/drive.txt" ] && return 0
+    case "$CPL_SWITCHES" in *drive.txt*) return 0 ;; esac
+    if [ ! -x /opt/bin/codingtool ]; then
+        echo "DRIVE_SIDE_NOT_READ (no codingtool)"
+        return 0
+    fi
+    OUT=$(LD_LIBRARY_PATH=/usr/lib:/lib:/lib/dll:/proc/boot:$LD_LIBRARY_PATH \
+        /opt/bin/codingtool get gSYSTEM_EINSTELLUNGEN fTYP_LENKUNG </dev/null)
+    RC=$?
+    set -- $OUT
+    case "$RC $# $*" in
+        "0 7 codingtool set gSYSTEM_EINSTELLUNGEN fTYP_LENKUNG vRECHTSLENKER # "*) SIDE=1 ;;
+        "0 7 codingtool set gSYSTEM_EINSTELLUNGEN fTYP_LENKUNG vLINKSLENKER # "*) SIDE=0 ;;
+        *)
+            echo "DRIVE_SIDE_NOT_READ (codingtool exit $RC: $OUT)"
+            return 0
+            ;;
+    esac
+    if echo "$SIDE" >"$CDIR/drive.txt" && chmod 644 "$CDIR/drive.txt"; then
+        echo "SWITCH_AUTO drive.txt $SIDE ($5)"
+        CHANGED=1
+    else
+        rm -f "$CDIR/drive.txt"
+        echo "SWITCH_FAILED drive.txt (auto)"
+    fi
 }
 
 cpl_switches() {
@@ -68,6 +101,11 @@ cpl_switches() {
             echo "SWITCH_FAILED $N"
         fi
     done
+    if ! cpl_here; then
+        echo "CPL_STICK_GONE (settings)"
+        return 1
+    fi
+    cpl_drive
     for N in $CPL_SWITCHES; do
         case "$N" in */* | .* | -*)
             echo "SWITCH_REFUSED $N"

@@ -31,7 +31,8 @@ the CIC; the other plugin stays. Logs not yet on the stick are saved to `UNINSTA
   stale `autostart.run` crash marker and `autostart.retry` when enabling) and mirrors it in `CPLSET/autostart.off` on the stick.
 - **Drive side: LHD / RHD** (shown as Auto-open) — the side CarPlay tells the phone the driver sits on: writes
   `/mnt/hbdebug/cpl/drive.txt` (`0` LHD, `1` RHD) and the same in `CPLSET/drive.txt` on the stick, whose copy CarPlay's
-  install puts on the CIC.
+  install puts on the CIC. Before the first install it shows LHD unless the stick has a `drive.txt`: without one the
+  install takes the side the car is coded for.
 - **Disconnect delay: N s** (shown as Auto-open) — how long CarPlay waits after the car is switched off before it
   disconnects (the phone is paused meanwhile, and plays again if the car comes back on in time). Press it, turn the
   knob (left -, right +) from 0 to 30 s in steps of 5, and press again to confirm. Writes

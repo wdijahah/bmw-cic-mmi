@@ -364,8 +364,9 @@
 #define CICPLAY_IN_TILT 2
 /* Which side the driver sits on, told to the phone in /info's rightHandDrive at
  * session start (iOS puts CarPlay's dock on the driver's side). One digit: 0
- * LHD, 1 RHD; missing or anything else = 0. Set from the stick
- * (CPLSET/drive.txt), read by libcicplay at each Connect. */
+ * LHD, 1 RHD; missing or anything else = 0. Set by the installer (the stick's
+ * CPLSET/drive.txt, else the car's coding when there is none here yet) and by
+ * the install menu's Config, read by libcicplay at each Connect. */
 #define CPL_DRIVE_TXT CPL_DIR "/drive.txt"
 /* Seconds between the car switched off (Clamp R off) and CarPlay's disconnect, 0 to 30 in steps of 5; the phone is paused
  * meanwhile and plays again if the car comes back on. No file: 5. Set by the install menu's Config (Disconnect delay)
