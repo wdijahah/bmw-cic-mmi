@@ -126,9 +126,9 @@ void l1_handback(const char *why);
  *    HmiMain's either is seen first (blocked) or comes after ours (and replaces it).
  *  - fn(CPL_L1AUTO_SHOWN), once it is shown.
  *  - Until the plugin's job takes over, fn(CPL_L1AUTO_MAY) is asked every auto_ms: 0 gives the screen back (capture
- *    bound, then the list {256, 28} unless HmiMain has shown one of its own since; {256} alone if
- *    fn(CPL_L1AUTO_NO_VIEW) says 1: without a video signal cid 28 is whatever the capture buffer holds, and it shows
- *    through the menu until HmiMain's own list comes).
+ *    bound, then the list {256, 28} unless HmiMain has shown one of its own since; {256} alone if HmiMain's latest one
+ *    had no cid 28 or fn(CPL_L1AUTO_NO_VIEW) says 1: without a video signal cid 28 is whatever the capture buffer
+ *    holds, and it shows through the menu until HmiMain's own list comes).
  *  - Until then, a list of HmiMain's on display 0 without cid 28 is answered at once, in the hook on HmiMain's thread:
  *    fn(CPL_L1AUTO_MAY) 1 shows ours over it again, 0 gives the screen back (no list: HmiMain's is up).
  *  - Until then too, once the flip thread has given the screen back (fn said 0, or a cid 28 list came), fn(CPL_L1AUTO_MAY)
