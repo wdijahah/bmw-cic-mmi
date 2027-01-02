@@ -93,7 +93,8 @@ enum CplButtonAction {
     CPL_ACT_KNOB_LEFT = 23,    /* one step of CarPlay's knob, counter-clockwise */
     CPL_ACT_PAN = 24,          /* tilt only: held, pans the map its way */
     CPL_ACT_PAIR = 25,         /* one direction not set on its own: as its pair says (not a setting) */
-    CPL_ACT_COUNT = 26
+    CPL_ACT_LIST = 26,         /* mfl_wheel only: scrolls the phone's queue in the cluster, a push plays the entry */
+    CPL_ACT_COUNT = 27
 };
 
 enum CplButtonParseErr {
@@ -177,7 +178,7 @@ static const char* cpl_action_name(int act) {
         "siri",
         "play_pause", "play", "pause", "next", "prev",
         "call", "call_only", "call_accept", "call_end", "mute",
-        "skip", "select", "knob", "knob_right", "knob_left", "pan", "pair"
+        "skip", "select", "knob", "knob_right", "knob_left", "pan", "pair", "list"
     };
     return (act >= 0 && act < CPL_ACT_COUNT) ? kNames[act] : "?";
 }
@@ -209,11 +210,12 @@ static int cpl_button_is_pair(int btn) {
 }
 
 static int cpl_action_is_pair(int act) {
-    return act == CPL_ACT_SKIP || act == CPL_ACT_KNOB;
+    return act == CPL_ACT_SKIP || act == CPL_ACT_KNOB || act == CPL_ACT_LIST;
 }
 
 static int cpl_button_action_valid(int btn, int act) {
     if (btn < 0 || btn >= CPL_BTN_COUNT || act < 0 || act >= CPL_ACT_COUNT || act == CPL_ACT_PAIR) return 0;
+    if (act == CPL_ACT_LIST) return btn == CPL_BTN_MFL_WHEEL;
     if (cpl_button_is_pair(btn)) return act == CPL_ACT_STOCK || cpl_action_is_pair(act);
     if (act == CPL_ACT_PAN) return btn >= CPL_BTN_TILT_UP && btn <= CPL_BTN_TILT_RIGHT;
     return !cpl_action_is_pair(act);
@@ -235,6 +237,7 @@ static int cpl_button_dir_action(const struct CplButtonConfig* cfg, int pair, in
      * the wheel and are not swapped. */
     if (pair == CPL_BTN_MFL_WHEEL && cfg->mfl_wheel_inverted) back = !back;
     switch ((int)cfg->action[pair]) {
+    case CPL_ACT_LIST:         /* where there is no list (no queue, another cluster code): as skip */
     case CPL_ACT_SKIP: return back ? CPL_ACT_PREV : CPL_ACT_NEXT;
     case CPL_ACT_KNOB: return back ? CPL_ACT_KNOB_LEFT : CPL_ACT_KNOB_RIGHT;
     default: return CPL_ACT_STOCK;
@@ -299,6 +302,7 @@ static int cpl_button_parse_action(const char* s, unsigned len) {
     for (i = CPL_ACT_KNOB; i < CPL_ACT_PAIR; ++i) {
         if (cpl_btn_eq_ci(s, len, cpl_action_name(i))) return i;
     }
+    if (cpl_btn_eq_ci(s, len, "list")) return CPL_ACT_LIST;
     return -1;
 }
 

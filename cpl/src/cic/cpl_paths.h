@@ -93,6 +93,7 @@
  * auto-open stays off until Auto-open is set to On. */
 #define CPL_AUTO_OFF CPL_DIR "/autostart.off"
 #define CPL_DARK_TXT CPL_DIR "/dark.txt" /* the choice made on the "Dark mode" page (dark_mode.h); none: never */
+#define CPL_QUEUE_ON CPL_DIR "/queue.on" /* exists = the phone is asked for its playback queue (mfl_wheel=list) */
 #define CPL_AUTO_MARK CPL_DIR "/autostart.run"
 #define CPL_AUTO_RETRY CPL_DIR "/autostart.retry"
 #define CPL_HMI_CORE "/mnt/hbdebug/core/HmiMain.core" /* its newest crash dump */
@@ -380,6 +381,8 @@
 #define CICPLAY_IN_BYEBYE 7 /* Disconnect button: end the CarPlay session */
 #define CICPLAY_IN_LOCATION                                                    \
   9 /* a = latitude, b = longitude, CIC units (2^32 = 360 deg) */
+#define CICPLAY_IN_QUEUE 12 /* a = the index in the phone's playback queue to play (cicplay_queue), b = 0. Not 11: upstream's
+                             CICPLAY_IN_RECALL has it */
 #define CICPLAY_IN_REQUEST_UI 10 /* a = CPL_UI_* target, b = 0 */
 /* Wireless: calling the phone back over Bluetooth after it left CarPlay (the session waits for it). Taken at once, not
  * queued; -1 without a session or for another a. b = 0. */
@@ -447,5 +450,9 @@ struct cpl_location {
   unsigned char hour;
   unsigned char minute;
   unsigned char second;
+};
+/* The phone's playback queue, cicplay_queue(): the track that plays is entry index of 0..count - 1. */
+struct cpl_queue {
+    int index, count;
 };
 #endif

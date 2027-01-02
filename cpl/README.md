@@ -101,7 +101,7 @@ See [`CPLSET/buttons.txt`](stick/CPLSET/buttons.txt) on the USB stick. Defaults:
 
 - **iDrive controller** (active while CarPlay is on screen and not under camera/PDC): `menu` (default `home`), `option` (`cic_home`), `media` / `cd` (`now_playing`), `radio` (`stock`), `tel` (`phone`), `nav` (`maps`), `back` (`back`), `knob` (turned: `knob`), `knob_press` (`select`), `tilt_up` / `tilt_down` / `tilt_left` / `tilt_right` (`pan`).
 - **Steering wheel / center stack**: `mfl_voice` / `ptt` (`siri`), `mfl_tel` (`call`), `mfl_skip` (`skip`), `panel_skip` (`skip`), and on F-series wheels `mfl_wheel` / `wheel` (scroll wheel turned: `skip`, one track a flick), `mfl_wheel_press` / `wheel_press` (short push: `play_pause`), `mfl_wheel_hold` / `wheel_hold` (held 0.7 s or longer, sent on the release: `stock`, nothing).
-- **Two-way inputs** (`mfl_skip`, `panel_skip`, `mfl_wheel`, `knob`) take `skip`, `knob` (CarPlay's knob, to scroll through lists and icons) or `stock`. `mfl_wheel_inverted=1` (default `0`) turns the scroll wheel the other way round (`skip`: up = next, down = previous; `knob`: the knob turns the other way); `mfl_wheel_up` / `mfl_wheel_down` set on their own are not swapped. Each direction can also have a single action of its own: `mfl_skip_next`, `mfl_skip_prev`, `panel_skip_next`, `panel_skip_prev`, `mfl_wheel_up`, `mfl_wheel_down`, `knob_left`, `knob_right`.
+- **Two-way inputs** (`mfl_skip`, `panel_skip`, `mfl_wheel`, `knob`) take `skip`, `knob` (CarPlay's knob, to scroll through lists and icons) or `stock`. `mfl_wheel` also takes `list`: it scrolls the playing queue in the instrument cluster, and a push plays the marked track (needs `CPLSET/queue.on`, see [Music in the instrument cluster](#music-in-the-instrument-cluster); where there is no queue, it skips as `skip` does). `mfl_wheel_inverted=1` (default `0`) turns the scroll wheel the other way round (`skip`: up = next, down = previous; `knob`: the knob turns the other way); `mfl_wheel_up` / `mfl_wheel_down` set on their own are not swapped. Each direction can also have a single action of its own: `mfl_skip_next`, `mfl_skip_prev`, `panel_skip_next`, `panel_skip_prev`, `mfl_wheel_up`, `mfl_wheel_down`, `knob_left`, `knob_right`.
 - **Single actions**: `stock` (pass through to CIC; nothing at all for `back`, `knob`, `knob_press`, `tilt_*`, `mfl_wheel_hold` and for one direction of an input CarPlay uses), `home`, `back`, `select` (the knob's push), `knob_left` / `knob_right` (one step), `pan` (`tilt_*` only), `cic_home` (leave CarPlay to CIC Main Menu), `maps`, `now_playing`, `phone`, `music`, `siri`, `play_pause`, `play`, `pause`, `next`, `prev`, `call` (answer/end active call even when hidden, else CarPlay Phone), `call_only` (answer/end calls, else stock CIC), `call_accept`, `call_end`, `mute`.
 
 The skip keys and the scroll wheel are CarPlay's alone while it can act on their actions (the car does not react to them then), and the car's otherwise: `skip` and the other media actions need CarPlay audio to be the source, `knob` and most others need CarPlay on screen.
@@ -109,6 +109,41 @@ The skip keys and the scroll wheel are CarPlay's alone while it can act on their
 The scroll wheel as the iDrive knob: `mfl_wheel=knob`, `mfl_wheel_press=select`, `mfl_wheel_hold=back`.
 
 If `CHmiApplicationManager` cannot be resolved at runtime, `menu` and any `cic_home` binding stay stock CIC so you cannot be stranded without a CIC Main Menu button.
+
+## Music in the instrument cluster
+
+The instrument cluster shows what CarPlay plays. With CarPlay the car's source is AUX, for which the
+cluster's entertainment list (the one the steering-wheel scroll wheel opens) only says "AUX active / Steer. wheel switch
+controls inactive!". While CarPlay plays, those lines are the track's title, artist and album instead. Nothing to set, and
+it works with every app that tells iOS what it plays. The code in HmiMain that sends this list is found from its vtable
+and compared with the code of `B1107-501-1123B`, where it was read and tested: a build with the same code gets the track
+info, any other is left alone (`plugin.log`: `cluster track hook`). A line shows about 21 characters (a longer title is broken over two), in the letters the cluster's font has.
+
+With `mfl_wheel=list` in `buttons.txt` and the switch `CPLSET/queue.on` the same list becomes the phone's playback queue
+(where the code that sends the list's position and style is that of `B1107-501-1123B` too, and the two are found beside
+the list in the car's memory; `plugin.log` says so: `cluster track: the queue as a list`, `cluster list: position and style`), in
+the look of the car's own track lists: the scroll wheel moves the mark, a push plays the marked track, and the track that
+plays has the tick. Left alone for a few seconds, the list goes back to the track's three lines. `queue.on` makes CarPlay
+ask the phone for its queue and offer to set its position (iAP2 `0x5003`); a phone that refuses the identification with
+that gets it again without, and where an app has no queue, or the checks above do not hold, the wheel skips as with
+`mfl_wheel=skip`. Both parts are tested in `B1107-501-1123B` only; reports from other builds are welcome.
+
+What the apps give (iPhone 16 Pro Max, iOS 27.2.1, December 2026):
+
+| App | Title, artist, album | Queue as a list | Play an entry |
+| --- | --- | --- | --- |
+| Apple Music: album or playlist | yes | yes | yes |
+| Apple Music: autoplay or a station | yes | the list it came from, then previous / this / next | within that list; then one step |
+| Spotify | yes | no (it tells no queue) | no: the wheel skips |
+| foobar2000 | yes | no | no: the wheel skips |
+| VLC | yes | no | no: the wheel skips |
+
+- Apple Music sends the list a moment after an album begins; until then a track without a title is "Track 3".
+- A track picked among those autoplay added turns the queue into a station, for which the phone sends no list and no
+  position. It plays on in the order of the list it was picked from, so that list stays until its end; after that the
+  list is "Previous track", the track that plays and "Next track".
+- A queue may also come as ids without titles. The titles could only be had by reading all of the phone's music library,
+  which is not done: the tracks that have played have their titles, the others their number.
 
 ## Dark mode
 
@@ -160,7 +195,7 @@ it, and `switches.list` itself stays on the stick. `CPLINSTALL.TXT` lists each f
 removed as `SWITCH_REMOVED`.
 
 Most files are only ever copied: a stick without one leaves the CIC's copy as it is. `nosvs.on` and the files named in
-`switches.list` (the stick names `maxfps.txt` and `autostart.off`) follow the stick both ways: one the stick does not
+`switches.list` (the stick names `maxfps.txt`, `autostart.off` and `queue.on`) follow the stick both ways: one the stick does not
 have is removed from the CIC, but not `nosvs.on` on a CIC without the voice control FSC (see its row).
 
 | File | What it sets | No file on the CIC |
@@ -173,6 +208,7 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `logs.on` | **Logging**, see [Settings](#settings-on-the-cic-settings-button). The stick has one. Past 4 MB a log becomes `<name>.old`, in place of the one before, and a new one begins | off |
 | `autostart.off` | **Auto-open** off, see [Settings](#settings-on-the-cic-settings-button). A stick without it turns Auto-open on | Auto-open on |
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
+| `queue.on` | the phone is asked for its playback queue, for `mfl_wheel=list` (see [Music in the instrument cluster](#music-in-the-instrument-cluster)) | off |
 | `apnnav.on` | the experimental navigation prompts on Asian CICs, see [Troubleshooting](#troubleshooting) | off |
 | `nosvs.on` | makes the CIC act as if its voice control FSC (`00170001.swt`) were there; the `SVS` coding is still needed. The installer creates it by itself on a CIC without that file (`CPLINSTALL.TXT`: `SVS_FSC_MISSING`, then `SWITCH_AUTO nosvs.on`, or `SWITCH_KEEP nosvs.on` when an empty one is there already) | off |
 | `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt` and `autostart.off` are not copied at all | (stays on the stick) |

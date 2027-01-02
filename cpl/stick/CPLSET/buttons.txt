@@ -13,7 +13,7 @@
 #   mfl_wheel_press Steering-wheel scroll wheel, short push (F-series)
 #   mfl_wheel_hold  Steering-wheel scroll wheel, held 0.7 s or longer (F-series)
 #
-# TWO-WAY INPUTS (skip, knob, stock)
+# TWO-WAY INPUTS (skip, knob, stock; mfl_wheel also: list)
 #   mfl_skip        Steering-wheel track skip buttons
 #   panel_skip      Center-stack |<< >>| skip buttons
 #   mfl_wheel       Steering-wheel scroll wheel, turned (F-series)
@@ -26,6 +26,8 @@
 # Two-way actions:
 #   skip         Next / previous track (wheel: down = next, up = previous)
 #   knob         Turn CarPlay's knob: scroll through lists and icons
+#   list         mfl_wheel only: scrolls the playing queue in the instrument cluster, a push plays the
+#                marked track. Needs queue.on. Where there is no queue, it skips as skip does
 #
 # mfl_wheel_inverted  Scroll wheel direction: 0 = as above (default), 1 = the other way round
 #                     (skip: up = next, down = previous; knob: the knob turns the other way).

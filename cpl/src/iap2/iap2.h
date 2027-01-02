@@ -246,6 +246,10 @@ int iap2_attach_tunnel(struct iap2_client *client, struct cp_stream *tunnel);
  * thread except an iap2 callback. */
 #define IAP2_NMEA_MAX 160
 int iap2_send_location(struct iap2_client *client, const char *nmea);
+/* Any thread: plays that entry of the phone's queue (iap2_queue_jump 2). Returns 0, or -1 if it was not sent. */
+int iap2_send_queue_index(struct iap2_client *client, int index);
+/* The same: asks for what plays and its queue once more (restart: stops it first). */
+int iap2_ask_queue(struct iap2_client *client, int restart);
 
 /* Drops the Bluetooth link once the tunnel has taken over. Does not wait;
  * on_closed(IAP2_LINK_BLUETOOTH, IAP2_CLOSE_STOPPED) follows. */
