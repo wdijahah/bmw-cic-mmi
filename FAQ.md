@@ -13,6 +13,7 @@
   - [Where do I get the CarPlay MFi files?](#where-do-i-get-the-carplay-mfi-files)
   - [Which Wi-Fi adapter do I need for wireless?](#which-wi-fi-adapter-do-i-need-for-wireless)
   - [Why does the phone charge but wired CarPlay never start?](#why-does-the-phone-charge-but-wired-carplay-never-start)
+  - [What does "CIC video chip not responding" mean?](#what-does-cic-video-chip-not-responding-mean)
   - [Why is there no microphone in Siri or calls?](#why-is-there-no-microphone-in-siri-or-calls)
   - [Why does the music stop while navigation speaks?](#why-does-the-music-stop-while-navigation-speaks)
 - [Other](#other)
@@ -95,6 +96,18 @@ ones such as the RTL8851BU in the TP-Link Archer TX10UB Nano, do not work: Conne
 Almost always the cable. Use a real data cable, preferably a short USB 2.0 one, and try a few. Keep the phone unlocked
 and give the "Trust This Computer" prompt a minute or two. If the log says `CarPlay mode request failed` on every try,
 check the iOS version first: see [Which iPhones work?](#which-iphones-work).
+
+### What does "CIC video chip not responding" mean?
+
+The CIC's own video chip (DM642) didn't start, and CarPlay needs it for the picture. No release can fix that. Older
+releases say "Video link failed" or "Player error" instead, but those can have other causes too.
+
+To check it without CarPlay, uninstall CarPlay in the install menu and restart the CIC. Then park, set the parking brake
+and put a video DVD in the CIC's own slot (not a DVD changer), one from your region that plays elsewhere. If it hangs on
+"Checking" or the screen stays black, it's almost certainly the hardware. Another CIC fixed it for others, and
+resoldering the chip reportedly helped too. If the DVD plays, open an issue.
+
+Before you buy a used CIC, check that it plays a video DVD.
 
 ### Why is there no microphone in Siri or calls?
 

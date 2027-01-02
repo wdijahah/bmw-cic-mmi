@@ -34,6 +34,7 @@
 #define CPL_MSG_LIB_LOAD_FAILED "Corrupt Install"
 #define CPL_MSG_LIB_INCOMPATIBLE "Unsupported Install"
 #define CPL_MSG_DSP_LINK_FAILED "Video link failed"
+#define CPL_MSG_DSP_ABSENT "CIC video chip not responding" /* FAQ.md explains it */
 
 /* ---- Status line while there is nothing else to say ---- */
 #define CPL_MSG_IDLE "Waiting"

@@ -90,6 +90,7 @@ static const struct cpl_tr kCplTr[] = {
     {CPL_MSG_THREAD_ERROR, "Fehler im Thread|Erreur de tâche|Errore del thread|Error en el hilo|Fout in thread|Erro na thread|Błąd w wątku|Ошибка в потоке|线程错误"},
     {CPL_MSG_CLOSING, "Wird geschlossen...|Fermeture en cours...|Chiusura in corso...|Cerrando...|Bezig met sluiten...|A encerrar...|Zamykam...|Закрывается...|正在关闭..."},
     {CPL_MSG_DSP_LINK_FAILED, "Videoverbindung fehlgeschlagen|Liaison vidéo en échec|Collegamento video non riuscito|Falló el enlace de vídeo|Videokoppeling mislukt|A ligação de vídeo falhou|Połączenie wideo nie powiodło się|Сбой видеоканала|视频连接失败"},
+    {CPL_MSG_DSP_ABSENT, "Videochip des CIC antwortet nicht|La puce vidéo du CIC ne répond pas|Il chip video del CIC non risponde|El chip de vídeo del CIC no responde|Videochip van de CIC reageert niet|O chip de vídeo do CIC não responde|Układ wideo CIC nie odpowiada|Видеочип CIC не отвечает|CIC视频芯片无响应"},
     /* the CIC's side */
     {CPL_MSG_CIC_NOT_RESPONDING_RETRY, "Keine Reaktion, bitte wiederholen|Aucune réponse, réessayez|Nessuna risposta, riprovare|No responde, vuelva a intentarlo|Reageert niet, probeer het nog eens|Não responde, tente novamente|Brak reakcji, spróbuj ponownie|Нет ответа, повторите попытку|无响应，请重试"},
     {CPL_MSG_CIC_NOT_RESPONDING, "Keine Reaktion|Le CIC ne répond pas|Non risponde|No responde|Reageert niet|Não responde|Brak reakcji|Нет ответа|CIC无响应"},
