@@ -49,6 +49,9 @@
 /* Output timing. */
 #define PREBUF_SAMPLES (VQ_RATE * 35 / 100)   /* 0.35 s before the device opens */
 #define RING_SAMPLES (VQ_RATE * 8)            /* per stream: 8 s, 256 KB */
+#define PROMPT_RING_SAMPLES (VQ_RATE * 30)    /* a prompt: 30 s, 960 KB. It may have to wait for 0x58: with the CPU at
+                                                 100% the HMI thread asked for it up to 19 s late (#390). One that still
+                                                 waits WAIT_MAX_MS after its last sound is dropped */
 #define PKT_FRAMES_MAX 2048                   /* ap_audio.c receives at most 4096 bytes */
 #define SILENCE_PEAK 4                        /* |sample| <= this is digital silence */
 #define OPUS_SILENCE_PEAK 32                  /* ... decoded from Opus: zeros come out as up to 11 (noise fill) */
@@ -817,7 +820,8 @@ struct voice_stream {
     struct vq_resampler *rs;       /* LPCM */
     int16_t *mono, *conv;          /* receive thread scratch; mono: LPCM */
     int conv_cap;
-    int16_t *ring;                 /* RING_SAMPLES, g_v.lock */
+    int16_t *ring;                 /* ring_cap samples, g_v.lock */
+    unsigned ring_cap;
     unsigned head, count;
     unsigned quiet;                /* samples of silence since the last sound */
     uint64_t last_sound_us, last_enq_us;
@@ -923,19 +927,19 @@ static void stream_free(struct voice_stream *s)
 static void ring_put(struct voice_stream *s, const int16_t *in, unsigned n)
 {
     unsigned tail, first;
-    if (n > RING_SAMPLES) {
-        s->overflow += n - RING_SAMPLES;
-        in += n - RING_SAMPLES;
-        n = RING_SAMPLES;
+    if (n > s->ring_cap) {
+        s->overflow += n - s->ring_cap;
+        in += n - s->ring_cap;
+        n = s->ring_cap;
     }
-    if (s->count + n > RING_SAMPLES) {
-        unsigned drop = s->count + n - RING_SAMPLES;
-        s->head = (s->head + drop) % RING_SAMPLES;
+    if (s->count + n > s->ring_cap) {
+        unsigned drop = s->count + n - s->ring_cap;
+        s->head = (s->head + drop) % s->ring_cap;
         s->count -= drop;
         s->overflow += drop;
     }
-    tail = (s->head + s->count) % RING_SAMPLES;
-    first = RING_SAMPLES - tail < n ? RING_SAMPLES - tail : n;
+    tail = (s->head + s->count) % s->ring_cap;
+    first = s->ring_cap - tail < n ? s->ring_cap - tail : n;
     memcpy(s->ring + tail, in, sizeof(int16_t) * first);
     memcpy(s->ring, in + first, sizeof(int16_t) * (n - first));
     s->count += n;
@@ -946,19 +950,33 @@ static void ring_drop(struct voice_stream *s, unsigned n)
 {
     if (n > s->count)
         n = s->count;
-    s->head = (s->head + n) % RING_SAMPLES;
+    s->head = (s->head + n) % s->ring_cap;
     s->count -= n;
 }
 
 /* g_v.lock held. Adds up to n samples of s to acc; returns how many. */
 static unsigned ring_mix(struct voice_stream *s, int32_t *acc, unsigned n)
 {
-    unsigned m = s->count < n ? s->count : n, i;
-    for (i = 0; i < m; i++)
-        acc[i] += s->ring[(s->head + i) % RING_SAMPLES];
+    unsigned m = s->count < n ? s->count : n, i, at = s->head;
+    for (i = 0; i < m; i++) {
+        acc[i] += s->ring[at];
+        if (++at == s->ring_cap)
+            at = 0;
+    }
     ring_drop(s, m);
     s->played += m;
     return m;
+}
+
+/* g_v.lock held. Prompts play one after the other: the phone sends the next one once it has sent the last, which may
+ * still be waiting for its connection. 1 while an older prompt of the same output has sound (new streams go in front). */
+static int prompt_waits(const struct voice_stream *s)
+{
+    const struct voice_stream *o;
+    for (o = s->prompt ? s->next : NULL; o; o = o->next)
+        if (o->prompt && o->out == s->out && o->count)
+            return 1;
+    return 0;
 }
 
 struct voice_stream *voice_stream_open(int type, const char *audio_type, int codec, int rate,
@@ -997,7 +1015,8 @@ struct voice_stream *voice_stream_open(int type, const char *audio_type, int cod
         s->conv_cap = s->mono ? vq_resampler_max_out(s->rs, PKT_FRAMES_MAX) : 0;
     }
     s->conv = s->conv_cap > 0 ? malloc(sizeof(int16_t) * (size_t)s->conv_cap) : NULL;
-    s->ring = malloc(sizeof(int16_t) * RING_SAMPLES);
+    s->ring_cap = s->prompt ? PROMPT_RING_SAMPLES : RING_SAMPLES;
+    s->ring = malloc(sizeof(int16_t) * s->ring_cap);
     if (!s->conv || !s->ring) {
         LOGE(TAG, "%s: %d Hz %d ch not taken (resampler, decoder or memory)", label, rate, channels);
         stream_free(s);
@@ -1552,7 +1571,7 @@ static void *play_main(void *arg)
             memset(acc, 0, sizeof(int32_t) * (size_t)frag_n);
             pthread_mutex_lock(&g_v.lock);
             for (s = g_v.streams; s; s = s->next) {
-                if (s->out != o->index || gap)
+                if (s->out != o->index || gap || prompt_waits(s))
                     continue;
                 /* A call: more than the prebuffer and CALL_RING_MAX in FABSDS and the ring together is dropped
                  * from the ring, oldest first, down to the prebuffer (at least a fragment kept to write now). */
