@@ -3658,7 +3658,7 @@ static void close_shown(void* app) {
 static void keys_install();
 static void keys_restore();
 /* The poll thread's second. While the display start waits only for the phone's video or for auxsrc, it ends as soon as both
- * are there. */
+ * are there, also when they were there before it (not after a no of the DSP: cp_poll_thread's refused). */
 static void poll_wait(int starting) {
     if (!starting && !leave_hold()) { sleep(1); return; }
     if (!starting) {                             /* the picture goes right after the page (leave_hold) */
@@ -3677,6 +3677,7 @@ static void* cp_poll_thread(void*) {
     void* app = g_app;
     char st[96];
     int live_req = 0, hidden_req = 0, aux_wait_said = 0, prep_posted = 0;
+    int refused = 0;                             /* the DSP's last answer was no: asked again after a full second */
     unsigned ui_left = g_ui_left;
     long pic_ms = 0;
     DspGate dg; dg.ok = 0; dg.why = DSP_WHY_NONE; dg.tried = 0; dg.table_tries = 0; dg.said_close = 0; dg.try_ms = 0;
@@ -3698,6 +3699,7 @@ static void* cp_poll_thread(void*) {
         dg.try_ms = mono_ms();
         if (!dg.ok && dg.why == DSP_WHY_FAILED) ui(app, MODEL_STATUS, CPL_MSG_DSP_LINK_FAILED);
         if (dg.why == DSP_WHY_FAILED) dg.why = DSP_WHY_NONE;   /* tried again once at the display start */
+        refused = !dg.ok;
     }
     g_disp_closed = 0;
     g_dra_probed = (ahead & PREP_DRA) != 0; g_dra_fail = 0; g_dra_note = "";
@@ -3709,7 +3711,7 @@ static void* cp_poll_thread(void*) {
             prep_posted = 1;
             if (!hmi_post(JOB_PREP)) clog("display prep: not posted (HMI executor not usable): the display start does it all");
         }
-        poll_wait(g_live_user && !live_req && !(g_cp_video() && g_aux));
+        poll_wait(g_live_user && !live_req && !(refused && g_cp_video() && g_aux));
         pair_poll();
         aux_ensure();
         status_show(app, snap(g_cp_status(), st, sizeof st));
@@ -3752,12 +3754,13 @@ static void* cp_poll_thread(void*) {
         if (want && !live_req && g_cp_video() && !g_aux) {
             if (!aux_wait_said) { aux_wait_said = 1; clog("CarPlay video ready: the display start waits for auxsrc"); }
         } else if (want && !live_req && g_cp_video()) {
-            if (dsp_gate(&dg)) {
+            refused = !dsp_gate(&dg);
+            if (!refused) {
                 live_req = 1; hidden_req = 0; clog("CarPlay video -> start display");
                 auto_request(1);
             }
         } else if (want && !live_req && !dg.ok && dg.why != DSP_WHY_NONE && dg.why != DSP_WHY_FAILED) {
-            dsp_gate(&dg);   /* during the phone's handshake: a deferred link is made as soon as it can be */
+            refused = !dsp_gate(&dg);   /* during the phone's handshake: a deferred link is made as soon as it can be */
         } else if (want && live_req && hidden_req) {
             hidden_req = 0; clog("user back -> show the hidden picture"); auto_request(6);
         } else if (!want && live_req && !hidden_req && !leave_hold()) {
