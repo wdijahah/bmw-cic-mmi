@@ -2119,15 +2119,15 @@ static int split_edge(void)
     char word[8] = "";
     FILE *f = fopen(CPL_SPLIT_EDGE, "r");
     if (!f)
-        return CPL_EDGE_ARC;
+        return CPL_EDGE_THIN;
     if (fscanf(f, "%7s", word) != 1)
         word[0] = 0;
     fclose(f);
     for (int i = 0; i < CPL_EDGES; i++)
         if (strcmp(word, names[i]) == 0)
             return i;
-    LOGW(TAG, CPL_SPLIT_EDGE ": \"%s\" is not arc, thin, bmw, shadow or none: arc", word);
-    return CPL_EDGE_ARC;
+    LOGW(TAG, CPL_SPLIT_EDGE ": \"%s\" is not arc, thin, bmw, shadow or none: thin", word);
+    return CPL_EDGE_THIN;
 }
 static int split_width(void)
 {

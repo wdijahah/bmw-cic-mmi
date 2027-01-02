@@ -284,7 +284,7 @@
 
 /* Screen offered to the phone (read at each Connect, cicplay.c): always
  * 1280x480 with one 1280x480 view area (CPL_WIDE_WIDTH), the native L1 route;
- * with split.on a second one, CPL_SPLIT_WIDTH (or CPL_SPLIT_TXT) wide, for
+ * with split.on a second one, CPL_SPLIT_WIDTH_NO_ARC (or CPL_SPLIT_TXT) wide, for
  * beside the CIC's split screen (cpl_split.cpp).
  * CPL_WIDTH / CPL_UI_WIDTH are only the video ring header's nominal size
  * (video_dsp.c) and the offer's starting values, which cicplay.c replaces.
@@ -326,9 +326,10 @@
 /* Switch: popups.on, and the CIC's split screen may stay open beside CarPlay (cpl_split.cpp). The installer then takes
  * CPPlugin-split.xml. */
 #define CPL_SPLIT_ON CPL_DIR "/split.on"
-/* With split.on, the pane's left edge while CarPlay has the focus, one of these words: arc, as the CIC has it and as
- * without the file. The others take the arc away, with CPL_SPLIT_WIDTH_NO_ARC: none leaves it at that, shadow casts one
- * on CarPlay's edge, thin and bmw also give the pane a light line, bmw as wide as the one under its title. */
+/* With split.on, the pane's left edge while CarPlay has the focus, one of these words: arc, as the CIC has it,
+ * with CPL_SPLIT_WIDTH. The others take the arc away, with CPL_SPLIT_WIDTH_NO_ARC: none leaves it at that, shadow casts one
+ * on CarPlay's edge, thin (as without the file) and bmw also give the pane a light line, bmw as wide as the one under its
+ * title. */
 #define CPL_SPLIT_EDGE CPL_DIR "/split_edge.txt"
 enum { CPL_EDGE_ARC, CPL_EDGE_THIN, CPL_EDGE_BMW, CPL_EDGE_SHADOW, CPL_EDGE_NONE, CPL_EDGES };
 
