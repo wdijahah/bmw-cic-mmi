@@ -20,7 +20,8 @@
  *
  * on / force exit status: 0 linked and rebooted; 1 the patched copy is missing, not for this car's image or bad (no
  * reboot); 2 / 3 the DSP reboot failed (open / devctl): the link is removed again, so the next start links and
- * reboots anew; 4 a link could not be removed or made (no reboot).
+ * reboots anew; 4 a link could not be removed or made (no reboot); 5 as 2, and the DSP's device does not exist: the DSP
+ * did not answer BMW's driver (dev-dspipc) at the CIC's start.
  *
  * While CPL_LOGS_ON exists, every mode but verify also appends its output, with monotonic ms, to
  * CPL_LOGDIR/dspload.log.
@@ -344,7 +345,7 @@ static int dsp_reboot(void)
 {
     int fd, rc, arg = 0; long t0 = mono_ms();
     fd = open(DEV, O_RDWR);
-    if (fd < 0) { out("REBOOT open %s err=%d\n", DEV, errno); return 2; }
+    if (fd < 0) { int e = errno; out("REBOOT open %s err=%d\n", DEV, e); return e == ENOENT ? 5 : 2; }
     rc = devctl(fd, DSPIPC_REBOOT, &arg, sizeof arg, NULL);
     out("DSP_REBOOT rc=%d (%ld ms)\n", rc, mono_ms() - t0);
     close(fd);

@@ -3218,10 +3218,12 @@ static void live_exit_seen(int st) {
 static int g_dspload_pid = 0;      /* a dspload that had not ended in 20 s: waited for, never a second one beside it */
 static long g_dspload_ms = 0;      /* mono_ms() at its spawn */
 static int dspload_pid() { dsp_lock(); int v = g_dspload_pid; dsp_unlock(); return v; }
+static int g_dsp_seen = 0;         /* a dspload has reached the DSP's device (exit 0 / 3) since HmiMain's start */
 /* A dspload on / force / off has ended with wait status st: the DSP needs a reboot unless it rebooted fine (0) or no
- * reboot was tried (exit 1: our image missing or not for this car; 4: a link not removed or made). Exit 2 / 3 (the
+ * reboot was tried (exit 1: our image missing or not for this car; 4: a link not removed or made). Exit 2 / 3 / 5 (the
  * reboot failed), any other exit or a signal: stuck until rebooted. */
 static void dspload_seen(int st) {
+    if (WIFEXITED(st) && (WEXITSTATUS(st) == 0 || WEXITSTATUS(st) == 3)) g_dsp_seen = 1;
     if (st == 0) dsp_set_stale(0);
     else if (!(WIFEXITED(st) && (WEXITSTATUS(st) == 1 || WEXITSTATUS(st) == 4))) dsp_set_stale(1);
 }
@@ -3271,6 +3273,11 @@ static int disc_active() {
 }
 /* Why the last dsp_patch_ensure() gave 0: the reasons that end by themselves are tried again (dsp_gate). */
 enum { DSP_WHY_NONE, DSP_WHY_DISC, DSP_WHY_TABLE, DSP_WHY_BUSY, DSP_WHY_FAILED };
+/* The last dspload found no device for the DSP (its exit 5): BMW's driver got no answer from it at the CIC's start and
+ * gave up, so its own video has none either (#348, #478). Not once the device was there (g_dsp_seen): then the DSP or
+ * its driver failed later. */
+static volatile int g_dsp_absent = 0;
+static const char* dsp_failed_msg() { return g_dsp_absent ? CPL_MSG_DSP_ABSENT : CPL_MSG_DSP_LINK_FAILED; }
 /* One thread at a time runs dsp_patch_ensure / dsp_session_end (they wait for and start dspload): 1 = this one now. A
  * second waits up to 30 s for the first (the poll thread for a cancelled start's prep_thread). */
 static int g_dsp_busy = 0;
@@ -3285,6 +3292,7 @@ static int dsp_claim() {
 }
 static void dsp_unclaim() { dsp_lock(); g_dsp_busy = 0; dsp_unlock(); }
 static int dsp_patch_body(int* why) {
+    g_dsp_absent = 0;
     stray_reap();
     if (dspload_pid()) {
         clog("DSP patch: the dspload started before is waited for");
@@ -3297,7 +3305,7 @@ static int dsp_patch_body(int* why) {
     if (pid > 0) child_wait(pid, 2000, &st, "dspload linked");
     else clog_val("[cpl.dsp.dspload_spawn_failed] dspload linked: spawn failed, errno", errno);
     int stale = dsp_stale();
-    if (pid > 0 && st == 0 && !stale) { clog("DSP patch already linked"); *why = DSP_WHY_NONE; return 1; }
+    if (pid > 0 && st == 0 && !stale) { clog("DSP patch already linked"); g_dsp_seen = 1; *why = DSP_WHY_NONE; return 1; }
     if (!file_exists(CPL_DSP_IMG)) { clog("DSP image missing (run the installer)"); return 0; }
     int other = foreign_live();
     if (other) { clog_val("DSP patch not linked: a cicaalive that is not ours runs, pid", other); return 0; }
@@ -3314,6 +3322,8 @@ static int dsp_patch_body(int* why) {
     if (stale) clog("DSP patch: linked but the DSP needs a reboot: dspload force");
     st = dspload_run(stale ? "force" : "on");
     clog_status("DSP patch status", st);
+    g_dsp_absent = WIFEXITED(st) && WEXITSTATUS(st) == 5 && !g_dsp_seen;
+    if (g_dsp_absent) clog("[cpl.dsp.absent] the DSP did not answer BMW's driver at the CIC's start (slog.txt: dev-dspipc): no video on this CIC");
     if (st == -1) *why = DSP_WHY_FAILED;   /* not ended: waited for at the next try, the DSP counts as stuck */
     return st == 0;
 }
@@ -3407,7 +3417,7 @@ static int dsp_gate(DspGate* g) {
         } else if (!hmi_post(JOB_PREP)) clog("DSP link waits for the connection table: the HMI executor is not usable");
     } else if (why == DSP_WHY_FAILED) {
         clog("[cpl.dsp.link_failed] DSP link failed (dspload.log has why): no display start until the next Connect");
-        auto_publish(CPL_MSG_DSP_LINK_FAILED);
+        auto_publish(dsp_failed_msg());
     }
     return 0;
 }
@@ -3696,7 +3706,7 @@ static void* cp_poll_thread(void*) {
     else {
         dg.ok = dsp_patch_ensure(&dg.why);
         dg.try_ms = mono_ms();
-        if (!dg.ok && dg.why == DSP_WHY_FAILED) ui(app, MODEL_STATUS, CPL_MSG_DSP_LINK_FAILED);
+        if (!dg.ok && dg.why == DSP_WHY_FAILED) ui(app, MODEL_STATUS, dsp_failed_msg());
         if (dg.why == DSP_WHY_FAILED) dg.why = DSP_WHY_NONE;   /* tried again once at the display start */
     }
     g_disp_closed = 0;
