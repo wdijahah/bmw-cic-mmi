@@ -194,6 +194,79 @@ To turn it on, tick **CIC messages** in CarPlay's [Settings](#settings-on-the-ci
 Where the plugin cannot take the CIC's own side panels away (an untried HmiMain build), the switch does nothing: CarPlay
 runs as without it, and `plugin.log` says `no popups over CarPlay`.
 
+## Turn arrows in the instrument cluster
+
+With the switch `CPLSET/arrows.on` (an empty file) the instrument cluster shows the next turn of the phone's route: an
+arrow, the distance and its unit, in the place where BMW's own navigation shows its arrow. The phone sends the route as
+iAP2 route guidance; nothing is read from the picture. Tested in one car (F11, CIC with Professional navigation,
+HmiMain `B1107-501-1123B`, the standard instrument cluster, left-hand traffic).
+
+| App on the phone | Arrows |
+|---|---|
+| Apple Maps | Yes |
+| Google Maps | Yes |
+| Waze | No. Waze tells the phone that it gives no maneuvers, and the phone sends none. |
+
+Other apps work if they give their maneuvers to the phone. `plugin.log` names the app and what it said (`cluster
+arrows: the phone's app "..." gives maneuvers`).
+
+![The arrows: one picture for each maneuver kind of the phone](docs/cluster-arrows.png)
+
+Each square is the cluster's display (126 x 126 points in the car this was made in), in left-hand traffic where the
+side matters. The colours are the cluster's own (the colour numbers that BMW's navigation uses). The last two rows show
+roundabouts with the roads that the phone gives, and the larger arrow of the near view.
+
+- The phone names each maneuver by a kind (0 to 53: left, keep right, off ramp, roundabout exit 3, ...). The kind
+  decides the picture and its side. The angle the phone sends with it is used at roundabouts only, because it can point
+  to the other side of the kind.
+- BMW's navigation goes first: while its own guidance is on, nothing is drawn.
+- A cluster that has a line for the road's name gets two views, as with BMW's navigation. Far from the maneuver, the
+  arrow is in the frame that BMW's navigation uses then, with the distance. From 400 m before the maneuver, the frame
+  with the name's line is used: the arrow is 1.5 times the size, the name of the road after the turn is at its side,
+  and BMW's bar counts down the last 400 m. A cluster without that line keeps one frame.
+- A name of more than 27 characters ends in `...`, because the cluster cuts the line off after about 28. Characters
+  that the cluster cannot show (direction marks, characters of the phone's own fonts) are removed. The name is not
+  written to the logs.
+- A roundabout shows the way round (the thick part of the ring) and the other roads (thin lines), if the phone gives
+  their angles. Apple Maps gives them, Google Maps does not. In left-hand traffic the way round is clockwise.
+- The roads we do not take (the other way at a fork, the road that goes on at an off ramp, the rest of a roundabout)
+  are a red outline with dark red inside, as BMW's navigation draws them. The colour numbers are known for a cluster of
+  kind 2 (seen on a 126 x 126 display). On another cluster those roads are thin lines in the arrow's colour.
+- After a frame comes up (the first picture, and each change between the far and the near view), the texts go out
+  again after 0.3 s, 1 s and 3 s, because the cluster can lose a text that comes right after the frame.
+- A thread of the plugin sends the commands. The HMI thread can keep a job waiting for many seconds during a drive,
+  and the arrow was late then. The first command of each Connect goes through HmiMain. If the channel to the cluster is
+  of the kind that was read (one message, one call), the thread sends from then on. If not, or if a send fails, HmiMain's
+  thread sends as before. `plugin.log` has `cluster arrows: our own thread sends (1 yes, -1 no)`.
+- For a test without a route, `CPLSET/arrowtest.on` shows three pictures after each Connect, 12 s each: a left arrow
+  with `2` in the far view, a right arrow with `1` and `Test Road` in the near view, and a straight arrow with
+  `200 yd`, the bar and a name that is too long.
+- The arrows are sent through HmiMain to the cluster's drawing terminal (MOST FBlock `0x82`), into the areas BMW's
+  navigation made there.
+
+The feature checks the car before it does anything, and stays off if a check fails. No version name is asked for:
+
+1. HmiMain must have the code that the feature calls or wraps (13 functions). The code was read in `B1107-501-1123B`.
+   No address of that build is used in another one: at the first Connect the same bytes are looked for in the HmiMain
+   that runs, between the limits of its code. Each function must be there exactly once. Two come from BMW's own tables
+   (the gateway's function, in which the addresses between its instructions are not compared, and the proxy's entry for
+   an unknown function). `plugin.log` then has `cluster arrows: BMW's code found`, or the number of the part that is not
+   there.
+2. BMW's navigation program must be the build this was read from, and must have made the cluster's areas: their numbers
+   are read from it at each Connect. Without them nothing is drawn. If the navigation runs but has not made the areas
+   yet (a Connect soon after the car starts), they are looked for again every 10 s, 18 times at most.
+3. The channel to the cluster must be connected.
+
+`plugin.log` says what was found (`cluster arrows ready`, `cluster arrows: areas from this cluster`, `cluster arrows:
+off, ...`). The checks hold in `B1107-501-1123B` (tested in the car). `B1107-501-1123S` and `B1107-501-1123Q` are
+reported to have the same code at other addresses; the search was tested only with a copy of 1123B's HmiMain that was
+moved to the addresses reported for 1123S, not in such a car. Reports and logs from other builds and other instrument
+clusters are welcome. With `CPLSET/arrowtest.on` three test pictures show for 12 seconds each after a Connect, without
+a route: a test of the channel that needs no drive.
+
+The two views, the bar and the thread were seen on drives in one car (`B1107-501-1123B`, a cluster of kind 2 with a
+126 x 126 display).
+
 ## Languages
 
 The CarPlay page follows the language set on the CIC: the button labels, the status line and the Settings, "Dark mode"
