@@ -150,14 +150,12 @@ static int tcp_track_seg(struct tcp_track *tr, const uint8_t *f, size_t len)
 }
 
 #define NS_LEN 78u       /* Ethernet, IPv6 and a Neighbor Solicitation without options */
-#define NS_SLLA_LEN 86u  /* with the sender's link-layer address */
 
-/* While an iPhone still checks its new address (Duplicate Address Detection, 1 to 2 s after it joins), it already uses
- * it, and asks for ours without saying its own link-layer address, as RFC 4429 3.3 has it. lwIP's nd6_input drops such
- * a solicitation, so the phone asks again when its address is checked, and AirPlay connects that much later. The
- * Ethernet header has the address: the option is added from it, and lwIP answers. Returns 1 with the new frame in out;
- * 0 if f is anything else. The checksum is carried on, not made anew: a damaged frame stays damaged. */
-static int ns_add_slla(const uint8_t *f, size_t len, uint8_t out[NS_SLLA_LEN])
+/* While an iPhone still checks its new address (Duplicate Address Detection), it already asks for ours from it, without
+ * its own link-layer address. lwIP's nd6_input drops such a solicitation, so the phone asks again once its address is
+ * checked, 1 to 2 s later, and AirPlay connects only then. The Ethernet header has the address: the option is added from
+ * it, and lwIP answers. The checksum is carried on, not made anew: a damaged frame stays damaged. */
+int cp_net_ns_add_slla(const uint8_t *f, size_t len, uint8_t out[CP_NET_NS_SLLA_LEN])
 {
     static const uint8_t any[16];
     uint32_t sum;
@@ -171,7 +169,7 @@ static int ns_add_slla(const uint8_t *f, size_t len, uint8_t out[NS_SLLA_LEN])
     memcpy(out + 80, f + 6, 6);
     /* RFC 1624: the pseudo header's length is 8 more, and the option comes in. */
     sum = (uint32_t)(uint16_t)~((unsigned)f[56] << 8 | f[57]) + 8u;
-    for (size_t i = NS_LEN; i < NS_SLLA_LEN; i += 2)
+    for (size_t i = NS_LEN; i < CP_NET_NS_SLLA_LEN; i += 2)
         sum += (uint32_t)out[i] << 8 | out[i + 1];
     while (sum >> 16)
         sum = (sum & 0xffffu) + (sum >> 16);
@@ -392,10 +390,10 @@ void cp_net_eth_rx_batch(struct cp_net_eth *e, const uint8_t *const *frames, con
         }
         if (e->rx_tcp != rx_tcp_before)
             e->acks_held = 1;
-        uint8_t ns[NS_SLLA_LEN];
+        uint8_t ns[CP_NET_NS_SLLA_LEN];
         const uint8_t *frame = frames[i];
         size_t len = lens[i];
-        if (ns_add_slla(frame, len, ns)) {
+        if (cp_net_ns_add_slla(frame, len, ns)) {
             frame = ns;
             len = sizeof(ns);
         }
