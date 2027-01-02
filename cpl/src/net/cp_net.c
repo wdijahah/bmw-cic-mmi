@@ -35,6 +35,7 @@
 
 #include "cp_cycles.h"
 #include "cp_log.h"
+#include "cp_net_eth.h"
 #include "lwip/stats.h"
 #include "ncm.h"
 
@@ -589,7 +590,12 @@ static void on_frame(void *user, const uint8_t *frame, size_t len)
     struct cp_net *n = user;
     struct pbuf *p;
     uint64_t t0;
+    uint8_t ns[CP_NET_NS_SLLA_LEN];
     frame_log(n, "rx", n->rx_frames + n->rx_dropped + n->nrxq, frame, len);
+    if (cp_net_ns_add_slla(frame, len, ns)) {
+        frame = ns;
+        len = sizeof(ns);
+    }
     p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
     if (!p) {
         if (!(n->rx_dropped++ % 100))

@@ -58,6 +58,11 @@ struct cp_net_eth_counters {
 };
 void cp_net_eth_counters(const struct cp_net_eth *e, struct cp_net_eth_counters *out);
 
+/* For both netifs (cp_net.c has the cable's): a Neighbor Solicitation without the sender's link-layer address gets it
+ * from the Ethernet header, or lwIP drops it. Returns 1 with the new frame in out; 0 if f is anything else. */
+#define CP_NET_NS_SLLA_LEN 86u
+int cp_net_ns_add_slla(const uint8_t *f, size_t len, uint8_t out[CP_NET_NS_SLLA_LEN]);
+
 struct netif *cp_net_eth_netif(struct cp_net_eth *e);
 void cp_net_eth_ipv6(const struct cp_net_eth *e, uint8_t out[16]);
 const char *cp_net_eth_ipv6_text(const struct cp_net_eth *e);
