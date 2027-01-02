@@ -190,7 +190,9 @@ static int sh_clog(const char* s) {
 }
 static void sh_clog_val(const char* tag, int value) {
     if (!sh_logs) return;
-    char b[112]; unsigned n = sh_put_str(b, 0, tag); n = sh_put_str(b, n, "="); n = sh_put_int(b, n, value); b[n] = 0; sh_clog(b);
+    char b[192]; unsigned n = 0;
+    while (tag[n] && n < sizeof b - 13) { b[n] = tag[n]; ++n; }   /* cut to fit */
+    n = sh_put_str(b, n, "="); n = sh_put_int(b, n, value); b[n] = 0; sh_clog(b);
 }
 
 /* ---------------- UI & PluginApp bridge ---------------- */
