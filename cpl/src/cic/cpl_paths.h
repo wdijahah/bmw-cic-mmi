@@ -283,7 +283,9 @@
 #define CPL_MANUFACTURER "bmw-cic-carplay"
 
 /* Screen offered to the phone (read at each Connect, cicplay.c): always
- * 1280x480 with one 1280x480 view area (CPL_WIDE_WIDTH), the native L1 route.
+ * 1280x480 with one 1280x480 view area (CPL_WIDE_WIDTH), the native L1 route;
+ * with split.on a second one, CPL_SPLIT_WIDTH_NO_ARC (or CPL_SPLIT_TXT) wide, for
+ * beside the CIC's split screen (cpl_split.cpp).
  * CPL_WIDTH / CPL_UI_WIDTH are only the video ring header's nominal size
  * (video_dsp.c) and the offer's starting values, which cicplay.c replaces.
  * Physical size: the 8.8" 8:3 panel, 209 x 78 mm (computed from the diagonal:
@@ -293,6 +295,17 @@
 #define CPL_HEIGHT 480
 #define CPL_UI_WIDTH 720
 #define CPL_WIDE_WIDTH 1280
+/* The pane's arc covers CarPlay from column 768 at the top, 808 at the middle and 773 at its button. An iPhone draws 8 less
+ * than asked for: 808 leaves no black strip, and the arc covers the edge of Apple Maps' buttons, but not their signs. */
+#define CPL_SPLIT_WIDTH 816
+/* Without the arc the pane starts at 838, with a black line. In a car an iPhone drew about 8 columns less than asked for
+ * (832 gave 824, 840 gave 833): so 840, and the pane's edge is painted from 833 on (cpl_split.cpp, edge_paint). */
+#define CPL_SPLIT_WIDTH_NO_ARC 840
+#define CPL_SPLIT_PANE_NO_ARC 833
+#define CPL_SPLIT_PANE 838
+#define CPL_SPLIT_PANE_MIN 826
+/* "WIDTH [PANE]" in place of these: CarPlay's width, 640..960, and the pane's first column without the arc, 826..838 */
+#define CPL_SPLIT_TXT CPL_DIR "/split_width.txt"
 #define CPL_WIDE_MM_W 209
 #define CPL_WIDE_MM_H 78
 /* maxFPS offered to the phone. 10 leaves headroom for the DM642 decoder so the
@@ -310,9 +323,18 @@
  * show list, above L1, instead of alpha 0 and the list {CPL_L1_CID_NONE}, so HmiMain's popups show over CarPlay; page
  * 410 is put in TUI full screen meanwhile (cpl_hmi.cpp, fs_request). Read when CarPlay is shown. */
 #define CPL_POPUPS_ON CPL_DIR "/popups.on"
+/* Switch: popups.on, and the CIC's split screen may stay open beside CarPlay (cpl_split.cpp). The installer then takes
+ * CPPlugin-split.xml. */
+#define CPL_SPLIT_ON CPL_DIR "/split.on"
+/* With split.on, the pane's left edge while CarPlay has the focus, one of these words: arc, as the CIC has it,
+ * with CPL_SPLIT_WIDTH. The others take the arc away, with CPL_SPLIT_WIDTH_NO_ARC: none leaves it at that, shadow casts one
+ * on CarPlay's edge, thin (as without the file) and bmw also give the pane a light line, bmw as wide as the one under its
+ * title. */
+#define CPL_SPLIT_EDGE CPL_DIR "/split_edge.txt"
+enum { CPL_EDGE_ARC, CPL_EDGE_THIN, CPL_EDGE_BMW, CPL_EDGE_SHADOW, CPL_EDGE_NONE, CPL_EDGES };
 
 /* Native 1280x480 route, the only CarPlay video route: the phone is offered
- * 1280x480 (one 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
+ * 1280x480 (a 1280x480 view area, CPL_WIDE_MM_W x CPL_WIDE_MM_H), and the DSP writes YCbCr 4:2:2 into surfaces of our own on
  * hardware layer L1 (gf 6), which converts to RGB itself. A Connect is refused
  * when the mailbox or BAR2 is missing; when L1 or the DSP fails the display
  * stops with a status, the capture bound back. While the picture is shown the

@@ -1735,6 +1735,14 @@ void cicplay_night(int night)
     wake_worker();
 }
 
+/* Plugin: the view area CarPlay is to use, 0 the whole display, 1 beside the CIC's split screen. Told like g_night. */
+static volatile int g_view = 0;
+void cicplay_view(int area)
+{
+    g_view = area;
+    wake_worker();
+}
+
 /* ---------------- input queue (plugin -> phone) ---------------- */
 struct input_event {
     int kind, a, b;
@@ -2104,6 +2112,51 @@ static void cpu_log(const struct cpu_mark *a, const struct cpu_mark *b)
 
 /* ---------------- worker ---------------- */
 int cicplay_stopping(void);
+static volatile int g_split_pane, g_split_edge;
+static int split_edge(void)
+{
+    static const char *const names[CPL_EDGES] = {"arc", "thin", "bmw", "shadow", "none"};
+    char word[8] = "";
+    FILE *f = fopen(CPL_SPLIT_EDGE, "r");
+    if (!f)
+        return CPL_EDGE_THIN;
+    if (fscanf(f, "%7s", word) != 1)
+        word[0] = 0;
+    fclose(f);
+    for (int i = 0; i < CPL_EDGES; i++)
+        if (strcmp(word, names[i]) == 0)
+            return i;
+    LOGW(TAG, CPL_SPLIT_EDGE ": \"%s\" is not arc, thin, bmw, shadow or none: thin", word);
+    return CPL_EDGE_THIN;
+}
+static int split_width(void)
+{
+    int w = 0, pane = 0, edge = split_edge(), width = edge != CPL_EDGE_ARC ? CPL_SPLIT_WIDTH_NO_ARC : CPL_SPLIT_WIDTH;
+    FILE *f = fopen(CPL_SPLIT_TXT, "r");
+    g_split_edge = edge;
+    if (f) {
+        if (fscanf(f, "%d %d", &w, &pane) >= 1 && w >= 640 && w <= 960)
+            width = w;
+        fclose(f);
+    }
+    g_split_pane = pane >= CPL_SPLIT_PANE_MIN && pane <= CPL_SPLIT_PANE ? pane : CPL_SPLIT_PANE_NO_ARC;
+    LOGI(TAG, "view area beside the split screen: %d wide%s, edge %d (0 arc, 1 thin, 2 bmw, 3 shadow, 4 none), the pane without the arc from %d",
+         width, f ? " (" CPL_SPLIT_TXT ")" : "", edge, g_split_pane);
+    return width;
+}
+/* The HMI thread's; split_width() has set it at Connect, unless the pane is painted before one. */
+int cicplay_split_pane(void)
+{
+    if (!g_split_pane)
+        split_width();
+    return g_split_pane;
+}
+int cicplay_split_edge(void)
+{
+    cicplay_split_pane();
+    return g_split_edge;
+}
+
 static void on_usb_restart(int up);
 static void *worker(void *arg)
 {
@@ -2229,6 +2282,12 @@ static void *worker(void *arg)
     /* The phone lays out for the 1280x480 panel. */
     ac.width_px = CPL_WIDE_WIDTH;
     ac.view_areas[0].width = CPL_WIDE_WIDTH;
+    if (access(CPL_SPLIT_ON, F_OK) == 0) {
+        ac.view_areas[1] = ac.view_areas[0];
+        ac.view_areas[1].width = split_width();
+        ac.view_area_count = 2;
+        ac.initial_view_area = g_view;
+    }
     ac.width_mm = CPL_WIDE_MM_W;
     ac.height_mm = CPL_WIDE_MM_H;
     LOGI(TAG, "display offered %dx%d (native, L1), view area %dx%d, %dx%d mm", ac.width_px, ac.height_px,
@@ -2448,7 +2507,7 @@ static void *worker(void *arg)
     memset(&gps, 0, sizeof(gps));
     struct recall_state recall;
     memset(&recall, 0, sizeof(recall));
-    int night_was = -1;
+    int night_was = -1, view_was = ac.initial_view_area;
     int voice_was = 0, conn_was = 0, prompt_was = 0, pconn_was = 0, il_was_active = 0;
     struct cpu_mark cpu_a;
     cpu_read(&cpu_a);
@@ -2563,6 +2622,14 @@ static void *worker(void *arg)
             night_was = night_now;
             LOGI(TAG, "night mode %d: %s", night_now,
                  airplay_set_night_mode(airplay, night_now != 0) == 0 ? "sent" : "kept for the session's start");
+        }
+        int view_now = g_view;
+        if (g_state != AIRPLAY_STATE_ACTIVE)
+            view_was = ac.initial_view_area;   /* a phone that comes back starts in it again */
+        if (view_now != view_was && ac.view_area_count > 1 && g_state == AIRPLAY_STATE_ACTIVE) {
+            view_was = view_now;
+            LOGI(TAG, "view area %d (%d wide): rc %d", view_now, ac.view_areas[view_now].width,
+                 airplay_view_area(airplay, view_now));
         }
         int voice_now = voice_busy(), conn_now = g_voice_conn;
         if (voice_now != voice_was) {

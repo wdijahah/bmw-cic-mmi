@@ -102,7 +102,7 @@ See [`CPLSET/buttons.txt`](stick/CPLSET/buttons.txt) on the USB stick. Defaults:
 - **iDrive controller** (active while CarPlay is on screen and not under camera/PDC): `menu` (default `home`), `option` (`cic_home`), `media` / `cd` (`now_playing`), `radio` (`stock`), `tel` (`phone`), `nav` (`maps`), `back` (`back`), `knob` (turned: `knob`), `knob_press` (`select`), `tilt_up` / `tilt_down` / `tilt_left` / `tilt_right` (`pan`).
 - **Steering wheel / center stack**: `mfl_voice` / `ptt` (`siri`), `mfl_tel` (`call`), `mfl_skip` (`skip`), `panel_skip` (`skip`), and on F-series wheels `mfl_wheel` / `wheel` (scroll wheel turned: `skip`, one track a flick), `mfl_wheel_press` / `wheel_press` (short push: `play_pause`), `mfl_wheel_hold` / `wheel_hold` (held 0.7 s or longer, sent on the release: `stock`, nothing).
 - **Two-way inputs** (`mfl_skip`, `panel_skip`, `mfl_wheel`, `knob`) take `skip`, `knob` (CarPlay's knob, to scroll through lists and icons) or `stock`. `mfl_wheel_inverted=1` (default `0`) turns the scroll wheel the other way round (`skip`: up = next, down = previous; `knob`: the knob turns the other way); `mfl_wheel_up` / `mfl_wheel_down` set on their own are not swapped. Each direction can also have a single action of its own: `mfl_skip_next`, `mfl_skip_prev`, `panel_skip_next`, `panel_skip_prev`, `mfl_wheel_up`, `mfl_wheel_down`, `knob_left`, `knob_right`.
-- **Single actions**: `stock` (pass through to CIC; nothing at all for `back`, `knob`, `knob_press`, `tilt_*`, `mfl_wheel_hold` and for one direction of an input CarPlay uses), `home`, `back`, `select` (the knob's push), `knob_left` / `knob_right` (one step), `pan` (`tilt_*` only), `cic_home` (leave CarPlay to CIC Main Menu), `maps`, `now_playing`, `phone`, `music`, `siri`, `play_pause`, `play`, `pause`, `next`, `prev`, `call` (answer/end active call even when hidden, else CarPlay Phone), `call_only` (answer/end calls, else stock CIC), `call_accept`, `call_end`, `mute`.
+- **Single actions**: `stock` (pass through to CIC; nothing at all for `back`, `knob`, `knob_press`, `tilt_*`, `mfl_wheel_hold` and for one direction of an input CarPlay uses), `home`, `back`, `select` (the knob's push), `knob_left` / `knob_right` (one step), `pan` (`tilt_*` only), `split` (`tilt_*` only, see [The split screen beside CarPlay](#the-split-screen-beside-carplay)), `cic_home` (leave CarPlay to CIC Main Menu), `maps`, `now_playing`, `phone`, `music`, `siri`, `play_pause`, `play`, `pause`, `next`, `prev`, `call` (answer/end active call even when hidden, else CarPlay Phone), `call_only` (answer/end calls, else stock CIC), `call_accept`, `call_end`, `mute`.
 
 The skip keys and the scroll wheel are CarPlay's alone while it can act on their actions (the car does not react to them then), and the car's otherwise: `skip` and the other media actions need CarPlay audio to be the source, `knob` and most others need CarPlay on screen.
 
@@ -159,9 +159,10 @@ from the stick's `CPLSET/` to the CIC (`/mnt/hbdebug/cpl`). Any other file there
 it, and `switches.list` itself stays on the stick. `CPLINSTALL.TXT` lists each file copied as `SWITCH_SET` and each one
 removed as `SWITCH_REMOVED`.
 
-Most files are only ever copied: a stick without one leaves the CIC's copy as it is. `nosvs.on` and the files named in
-`switches.list` (the stick names `maxfps.txt` and `autostart.off`) follow the stick both ways: one the stick does not
-have is removed from the CIC, but not `nosvs.on` on a CIC without the voice control FSC (see its row).
+Most files are only ever copied: a stick without one leaves the CIC's copy as it is. `nosvs.on`, `split.on`,
+`split_edge.txt` and the files named in `switches.list` (the stick names `maxfps.txt`, `autostart.off` and
+`split_width.txt`) follow the stick both ways: one the stick does not have is removed from the CIC, but not `nosvs.on`
+on a CIC without the voice control FSC (see its row).
 
 | File | What it sets | No file on the CIC |
 | --- | --- | --- |
@@ -173,9 +174,12 @@ have is removed from the CIC, but not `nosvs.on` on a CIC without the voice cont
 | `logs.on` | **Logging**, see [Settings](#settings-on-the-cic-settings-button). The stick has one. Past 4 MB a log becomes `<name>.old`, in place of the one before, and a new one begins | off |
 | `autostart.off` | **Auto-open** off, see [Settings](#settings-on-the-cic-settings-button). A stick without it turns Auto-open on | Auto-open on |
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
+| `split.on` | [the split screen beside CarPlay](#the-split-screen-beside-carplay). A stick without it turns this off | off |
+| `split_edge.txt` | with `split.on`, the pane's left edge beside CarPlay: `arc`, `thin`, `bmw`, `shadow` or `none`. A stick without it brings `thin` back | `thin` |
+| `split_width.txt` | CarPlay's width beside the pane, 640 to 960 pixels; with an edge other than `arc` a second number, 826 to 838, is the pane's first column. The stick has none | `840 833`, or `816` with the edge `arc` |
 | `apnnav.on` | the experimental navigation prompts on Asian CICs, see [Troubleshooting](#troubleshooting) | off |
 | `nosvs.on` | makes the CIC act as if its voice control FSC (`00170001.swt`) were there; the `SVS` coding is still needed. The installer creates it by itself on a CIC without that file (`CPLINSTALL.TXT`: `SVS_FSC_MISSING`, then `SWITCH_AUTO nosvs.on`, or `SWITCH_KEEP nosvs.on` when an empty one is there already) | off |
-| `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt` and `autostart.off` are not copied at all | (stays on the stick) |
+| `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt`, `autostart.off` and `split_width.txt` are not copied at all | (stays on the stick) |
 
 The install menu's **Config** also sets Auto-open, `drive.txt`, `offdelay.txt` and `apnnav.on`, on the CIC and on the
 stick ([install menu](../com/instmenu/README.md)). `name.txt`, `drive.txt`, `maxfps.txt`, `offdelay.txt` and
@@ -193,6 +197,41 @@ To turn it on, tick **CIC messages** in CarPlay's [Settings](#settings-on-the-ci
 
 Where the plugin cannot take the CIC's own side panels away (an untried HmiMain build), the switch does nothing: CarPlay
 runs as without it, and `plugin.log` says `no popups over CarPlay`.
+
+## The split screen beside CarPlay
+
+With an empty file `split.on` in `CPLSET/` on the stick, the CIC's own split screen can stay open beside CarPlay:
+CarPlay on the left, the pane (map, trip computer, entertainment details...) on the right. Off by default; a stick
+without the file turns it off again. It includes the CIC messages above, whatever their tick in Settings says. The CIC
+opens and closes the pane itself, with OPTION > **Split screen** on any page of its own, or on the CarPlay page and in
+CarPlay with `option=stock` in `buttons.txt`. OPTION over CarPlay opens the CIC's Options without leaving CarPlay.
+
+`tilt_right=split` and `tilt_left=split` in `buttons.txt` move the knob's focus as on the CIC's own pages: right goes
+into the pane, left comes back to CarPlay, and CarPlay stays in view meanwhile. While the split screen is closed they
+do what `pan` does.
+
+While it is open, CarPlay is told to lay itself out in 840 pixels left of the pane, as a second view area of the same
+display, and gets the whole display back when it is closed. An iPhone draws 7 or 8 fewer, so the pane starts at column 833
+then, 5 earlier than the CIC has it. If a black strip stays, or the pane covers CarPlay's edge, put other numbers into
+`CPLSET/split_width.txt`, such as `840 832`: CarPlay's width (640 to 960) and the pane's first column. With one number the
+pane stays at 833. It takes effect at the next Connect.
+
+A file `split_edge.txt` in `CPLSET/`, beside `split.on`, says how the pane's left edge looks while the focus is in
+CarPlay. One word in it:
+
+- `thin`, as without the file: CarPlay goes on up to the pane, which casts a narrow shadow on it and has a thin light edge.
+- `bmw`: the same, with an edge as wide as the line under the pane's title.
+- `shadow`: the same, with the shadow alone.
+- `none`: the same, with a black line in place of both.
+- `arc`: the CIC's own arc. It takes more room: CarPlay is asked for 816 pixels and ends at 808, where the arc is widest.
+  The arc then covers CarPlay's corners and the edge of Apple Maps' buttons, but not what is on them.
+
+Going from `arc` to another needs a restart of the CIC, which the installer does; the rest takes effect at the next
+Connect. With the focus in the pane the arc is always there, as it belongs to the pane's menu.
+
+On a CIC whose software is not as expected, `split.on` shows the CIC's messages only (`popups only` in `plugin.log`). The
+split screen was tried in a car on B1107-501-1121A; HmiMain is laid out the same in B1107-501-1123C, B1107-501-1123S,
+B1203-490-1135A and B1203-490-1215A.
 
 ## Languages
 
