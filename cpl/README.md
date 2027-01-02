@@ -176,7 +176,7 @@ on a CIC without the voice control FSC (see its row).
 | `popups.on` | [CIC messages over CarPlay](#cic-messages-over-carplay) | off |
 | `split.on` | [the split screen beside CarPlay](#the-split-screen-beside-carplay). A stick without it turns this off | off |
 | `split_edge.txt` | with `split.on`, the pane's left edge beside CarPlay: `arc`, `thin`, `bmw`, `shadow` or `none`. A stick without it brings the arc back | `arc` |
-| `split_width.txt` | CarPlay's width beside the pane, 640 to 960 pixels; with an edge other than `arc` a second number, 826 to 838, is the pane's first column. The stick has none | `760`, or `840 833` with an edge other than `arc` |
+| `split_width.txt` | CarPlay's width beside the pane, 640 to 960 pixels; with an edge other than `arc` a second number, 826 to 838, is the pane's first column. The stick has none | `816`, or `840 833` with an edge other than `arc` |
 | `apnnav.on` | the experimental navigation prompts on Asian CICs, see [Troubleshooting](#troubleshooting) | off |
 | `nosvs.on` | makes the CIC act as if its voice control FSC (`00170001.swt`) were there; the `SVS` coding is still needed. The installer creates it by itself on a CIC without that file (`CPLINSTALL.TXT`: `SVS_FSC_MISSING`, then `SWITCH_AUTO nosvs.on`, or `SWITCH_KEEP nosvs.on` when an empty one is there already) | off |
 | `switches.list` | file names, one per line, that follow the stick both ways as above. Without it `maxfps.txt`, `autostart.off` and `split_width.txt` are not copied at all | (stays on the stick) |
@@ -210,10 +210,11 @@ CarPlay with `option=stock` in `buttons.txt`. OPTION over CarPlay opens the CIC'
 into the pane, left comes back to CarPlay, and CarPlay stays in view meanwhile. While the split screen is closed they
 do what `pan` does.
 
-While it is open, CarPlay is told to lay itself out in the 760 pixels left of the pane, as a second view area of the
-same display, and gets the whole display back when it is closed. `CPLSET/split_width.txt` sets that width (640 to 960):
-`760` (the default) ends where the pane's arc begins and leaves a black strip beside it, `800` or `840` go on under the
-arc. It takes effect at the next Connect.
+While it is open, CarPlay is told to lay itself out in 816 pixels left of the pane, as a second view area of the same
+display, and gets the whole display back when it is closed. An iPhone draws 8 fewer, 808: the pane's arc then covers
+CarPlay's corners and the edge of Apple Maps' buttons, but not what is on them. `CPLSET/split_width.txt` sets that width
+(640 to 960): `776` ends where the arc begins at the top and leaves a black strip beside its middle. It takes effect at
+the next Connect.
 
 A file `split_edge.txt` in `CPLSET/`, beside `split.on`, says how the pane's left edge looks while the focus is in
 CarPlay. One word in it:

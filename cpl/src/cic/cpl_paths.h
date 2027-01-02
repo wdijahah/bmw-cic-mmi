@@ -295,7 +295,9 @@
 #define CPL_HEIGHT 480
 #define CPL_UI_WIDTH 720
 #define CPL_WIDE_WIDTH 1280
-#define CPL_SPLIT_WIDTH 760 /* what the CIC's split screen leaves: the arc of its pane starts at 764 at the top */
+/* The pane's arc covers CarPlay from column 768 at the top, 808 at the middle and 773 at its button. An iPhone draws 8 less
+ * than asked for: 808 leaves no black strip, and the arc covers the edge of Apple Maps' buttons, but not their signs. */
+#define CPL_SPLIT_WIDTH 816
 /* Without the arc the pane starts at 838, with a black line. In a car an iPhone drew about 8 columns less than asked for
  * (832 gave 824, 840 gave 833): so 840, and the pane's edge is painted from 833 on (cpl_split.cpp, edge_paint). */
 #define CPL_SPLIT_WIDTH_NO_ARC 840
